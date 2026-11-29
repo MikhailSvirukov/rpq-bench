@@ -1,0 +1,245 @@
+"""Streaming exports from LAGraph matrices; no database connection is made."""
+from __future__ import annotations
+import argparse
+from collections import Counter
+import csv
+import json
+from pathlib import Path
+import re
+import shlex
+import tempfile
+
+
+def iri(term, prefix=''):
+    if term.startswith('<') and term.endswith('>'):
+        term = term[1:-1]
+    if re.match(r'^[A-Za-z][A-Za-z0-9+.-]*:', term):
+        return term
+    return prefix + term
+
+
+def relation_type(value):
+    # Encode every byte, so valid-looking names cannot collide with escaped ones.
+    return 'R' + value.encode('utf-8').hex()
+
+
+def mapping(path):
+    with path.open(encoding='utf-8-sig') as f:
+        for number, raw in enumerate(f, 1):
+            if not raw.strip() or raw.lstrip().startswith('#'):
+                continue
+            fields = raw.rstrip().rsplit(maxsplit=1)
+            if len(fields) == 2 and fields[1].isascii() and fields[1].isdecimal():
+                term, ident = fields[0], int(fields[1])
+            else:
+                fields = raw.strip().split(maxsplit=1)
+                if len(fields) != 2 or not fields[0].isascii() or not fields[0].isdecimal():
+                    raise ValueError(f'{path}:{number}: expected RDF-term ID or ID RDF-term')
+                ident, term = int(fields[0]), fields[1]
+            if ident < 1:
+                raise ValueError(f'{path}:{number}: IDs must be positive and one-based')
+            yield ident, term
+
+
+def header(path):
+    with path.open() as f:
+        if f.readline().lower().split() != ['%%matrixmarket', 'matrix', 'coordinate', 'pattern', 'general']:
+            raise ValueError(f'{path}: expected a general Boolean pattern MatrixMarket matrix')
+        for line in f:
+            if line.strip() and not line.lstrip().startswith('%'):
+                fields = list(map(int, line.split()))
+                if len(fields) != 3 or fields[0] != fields[1] or min(fields) < 0:
+                    raise ValueError(f'{path}: invalid dimensions')
+                return fields[0], fields[2]
+    raise ValueError(f'{path}: missing dimensions')
+
+
+def entries(path, n, expected):
+    count = 0
+    with path.open() as f:
+        f.readline()
+        for line in f:
+            if line.strip() and not line.lstrip().startswith('%'):
+                break  # dimension/count line
+        for number, line in enumerate(f):
+            if not line.strip() or line.lstrip().startswith('%'):
+                continue
+            fields = line.split()
+            if len(fields) != 2:
+                raise ValueError(f'{path}: malformed coordinate')
+            a, b = map(int, fields)
+            if not (1 <= a <= n and 1 <= b <= n):
+                raise ValueError(f'{path}: coordinate outside 1..{n}: {a}, {b}')
+            count += 1
+            yield a, b
+    if count != expected:
+        raise ValueError(f'{path}: declared {expected} edges, read {count}')
+
+
+class UniqueIDs:
+    """An exact N-bit bitmap, about 12 MB for the current Wikidata graph."""
+    def __init__(self, n):
+        self.n, self.count = n, 0
+        self.bits = bytearray((n + 7) // 8)
+
+    def add(self, value):
+        if not 1 <= value <= self.n:
+            raise ValueError(f'vertex ID {value} outside 1..{self.n}')
+        byte, bit = divmod(value - 1, 8)
+        if self.bits[byte] & (1 << bit):
+            raise ValueError(f'duplicate vertex ID: {value}')
+        self.bits[byte] |= 1 << bit
+        self.count += 1
+
+    def finish(self):
+        if self.count != self.n:
+            raise ValueError(f'expected {self.n} vertex IDs, got {self.count}')
+
+
+def validate_output(folder, engine, n, label_info):
+    """Re-read converted files, counting vertices and edges for every label."""
+    vertices = UniqueIDs(n)
+    counts = Counter()
+    by_type = {item['type']: ident for ident, item in label_info.items()}
+    if engine == 'falkordb':
+        with (folder / 'Vertex.csv').open(newline='') as f:
+            reader = csv.reader(f)
+            if next(reader) != ['id:ID', 'iri:STRING']:
+                raise ValueError('unexpected node CSV schema')
+            for row in reader:
+                if len(row) != 2:
+                    raise ValueError('malformed node CSV row')
+                vertices.add(int(row[0]))
+        for ident in label_info:
+            with (folder / f'E{ident}.csv').open(newline='') as f:
+                reader = csv.reader(f)
+                if next(reader) != [':START_ID', ':END_ID']:
+                    raise ValueError('unexpected relationship CSV schema')
+                for row in reader:
+                    if len(row) != 2 or not all(1 <= int(x) <= n for x in row):
+                        raise ValueError('malformed relationship CSV row')
+                    counts[ident] += 1
+    else:
+        node = re.compile(r'V([1-9][0-9]*) :Vertex iri:(".*")\Z')
+        edge = re.compile(r'V([1-9][0-9]*)->V([1-9][0-9]*) :(R[0-9a-f]+)\Z')
+        with (folder / 'graph.qm').open() as f:
+            for line in f:
+                line = line.rstrip('\n')
+                match = node.fullmatch(line)
+                if match:
+                    vertices.add(int(match[1]))
+                    if not isinstance(json.loads(match[2]), str):
+                        raise ValueError('invalid IRI property')
+                    continue
+                match = edge.fullmatch(line)
+                if not match or not (1 <= int(match[1]) <= n and 1 <= int(match[2]) <= n):
+                    raise ValueError('malformed Quad Model record')
+                counts[by_type[match[3]]] += 1
+    vertices.finish()
+    for ident, item in label_info.items():
+        if counts[ident] != item['edges']:
+            raise ValueError(f'label {ident}: expected {item["edges"]}, wrote {counts[ident]}')
+    return dict(vertices=vertices.count, edges=sum(counts.values()),
+                label_counts={str(k): counts[k] for k in label_info})
+
+
+def run(engine):
+    ap = argparse.ArgumentParser(description=f'Export a prepared LAGraph dataset for {engine}; never import into a database.')
+    ap.add_argument('input', type=Path, help='dataset directory; map paths are read from format.json when supplied')
+    ap.add_argument('output', type=Path, help='new directory, never overwritten')
+    ap.add_argument('--validate', action='store_true', help='re-read output and compare all vertex/edge counts with input, per label')
+    ap.add_argument('--vertex-prefix', help='IRI namespace for shortened vertex names; otherwise read format.json')
+    ap.add_argument('--label-prefix', help='IRI namespace for shortened edge names; otherwise read format.json')
+    args = ap.parse_args()
+    source, output = args.input.resolve(), args.output.resolve()
+    if output.exists() or source == output or source in output.parents:
+        ap.error('output must be new and outside the input dataset')
+    metadata = json.loads((source / 'format.json').read_text()) if (source / 'format.json').exists() else {}
+    vertices_path = source / metadata.get('vertices_file', 'vertices.txt')
+    edges_path = source / metadata.get('edges_file', 'edges.txt')
+    graph_path = source / metadata.get('graph_directory', 'graph')
+    vp = args.vertex_prefix if args.vertex_prefix is not None else metadata.get('entity_uri_prefix', '')
+    ep = args.label_prefix if args.label_prefix is not None else metadata.get('predicate_uri_prefix', '')
+    label_info, types = {}, set()
+    for ident, term in mapping(edges_path):
+        expanded = iri(term, ep)
+        typename = relation_type(expanded)
+        if ident in label_info or typename in types:
+            raise ValueError('edge map IDs and expanded label IRIs must be unique')
+        types.add(typename)
+        label_info[ident] = dict(iri=expanded, type=typename)
+    if not label_info:
+        raise ValueError('empty edge map')
+    files = {}
+    for path in graph_path.iterdir():
+        if path.suffix in ('.txt', '.mtx') and path.stem.isascii() and path.stem.isdecimal():
+            ident = int(path.stem)
+            if ident in files:
+                raise ValueError(f'ambiguous matrix files for label {ident}')
+            files[ident] = path
+    omitted = set(metadata.get('omitted_empty_label_ids', []))
+    if not omitted <= label_info.keys() or files.keys() != label_info.keys() - omitted:
+        raise ValueError('graph filenames must match edges.txt except explicitly omitted empty labels')
+    for ident in omitted:
+        del label_info[ident]
+    sizes = set()
+    for ident, path in files.items():
+        n, count = header(path)
+        sizes.add(n)
+        label_info[ident]['edges'] = count
+    if len(sizes) != 1:
+        raise ValueError('all matrices must have identical dimensions')
+    n = sizes.pop()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f'.{output.name}-', dir=output.parent) as temporary:
+        folder = Path(temporary)
+        bitmap = UniqueIDs(n)
+        if engine == 'falkordb':
+            with (folder / 'Vertex.csv').open('w', newline='') as f:
+                writer = csv.writer(f, lineterminator='\n')
+                writer.writerow(['id:ID', 'iri:STRING'])
+                for ident, term in mapping(vertices_path):
+                    bitmap.add(ident)
+                    writer.writerow([ident, iri(term, vp)])
+        else:
+            with (folder / 'graph.qm').open('w') as f:
+                for ident, term in mapping(vertices_path):
+                    bitmap.add(ident)
+                    value = json.dumps(iri(term, vp), ensure_ascii=False)
+                    f.write(f'V{ident} :Vertex iri:{value}\n')
+        bitmap.finish()
+        del bitmap
+        for ident, path in sorted(files.items()):
+            item = label_info[ident]
+            if engine == 'falkordb':
+                with (folder / f'E{ident}.csv').open('w', newline='') as f:
+                    writer = csv.writer(f, lineterminator='\n')
+                    writer.writerow([':START_ID', ':END_ID'])
+                    writer.writerows(entries(path, n, item['edges']))
+            else:
+                with (folder / 'graph.qm').open('a') as f:
+                    for a, b in entries(path, n, item['edges']):
+                        f.write(f'V{a}->V{b} :{item["type"]}\n')
+            print(f'label {ident}: {item["edges"]:,} edges', flush=True)
+        report = dict(engine=engine, input=str(source), vertices=n,
+                      edges=sum(item['edges'] for item in label_info.values()),
+                      vertex_prefix=vp, label_prefix=ep, labels=label_info)
+        if args.validate:
+            report['validation'] = validate_output(folder, engine, n, label_info)
+        if engine == 'falkordb':
+            command = ['falkordb-bulk-insert', 'GRAPH_NAME', '--enforce-schema', '--id-type', 'INTEGER',
+                       '--nodes', 'Vertex.csv', '--index', 'Vertex:iri']
+            for ident, item in sorted(label_info.items()):
+                if item['edges']:
+                    command += ['--relations-with-type', item['type'], f'E{ident}.csv']
+            recipe = 'Run from this directory with the official bulk loader:\n' + shlex.join(command) + '\n'
+        elif engine == 'millenniumdb':
+            recipe = 'MillenniumDB v1.0.0:\nmdb import graph.qm /path/to/NEW_DATABASE\n'
+        else:
+            recipe = 'PathFinder BFFV/PathFinder main:\npf-import graph.qm /path/to/NEW_DATABASE -m quad\n'
+        (folder / 'IMPORT.txt').write_text(recipe)
+        (folder / 'conversion.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+        folder.rename(output)
+    print(f'Exported {n:,} vertices and {report["edges"]:,} edges to {output}')
+    if args.validate:
+        print('Validation passed: vertices and stored edges match the source for every label.')

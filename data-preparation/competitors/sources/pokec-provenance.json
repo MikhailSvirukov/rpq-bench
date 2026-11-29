@@ -1,0 +1,21 @@
+{
+  "repository": "https://github.com/BFFV/PathFinder",
+  "commit": "ff3d4a9a3049c48c5b81415f998f8a07e2aa3cb1",
+  "path": "queries/pathfinder/pokec_all_trails.txt",
+  "sha256": "bc74cf29464bd6262196180866456f679f6cefbaf49dc733f594815b14ba3555",
+  "queries": 330,
+  "source_vertices": 11,
+  "length_bounds": [
+    1,
+    30
+  ],
+  "source_label": "Knows",
+  "prepared_label": "friend",
+  "vertex_identity": "original numeric Pokec ID; export iri property or vertices.txt lookup",
+  "native_semantics": [
+    "ALL ACYCLIC",
+    "ALL TRAILS",
+    "ALL SHORTEST WALKS"
+  ],
+  "limit": 100000
+}
