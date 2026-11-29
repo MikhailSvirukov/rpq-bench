@@ -210,9 +210,15 @@ def main():
     if not driver.is_file():
         parser.error(f"missing {driver}; build the rpq_paths_benchmark CMake target first")
     inputs = []
+    empty_labels = set()
     for value in args.matrices:
         path = Path(value)
         if path.is_dir():
+            metadata = path.parent / 'format.json'
+            if metadata.is_file():
+                layout = json.loads(metadata.read_text())
+                if (path.parent / layout.get('graph_directory', 'graph')).resolve() == path.resolve():
+                    empty_labels.update(str(label) for label in layout.get('omitted_empty_label_ids', []))
             files = sorted((p for p in path.iterdir()
                             if p.is_file() and p.stem.isdecimal() and int(p.stem) > 0
                             and p.suffix.lower() in (".txt", ".mtx", ".mat")),
@@ -242,7 +248,7 @@ def main():
         if args.process:
             print("[process] verifying inputs", file=sys.stderr, flush=True)
         try:
-            validate_queries(queries, matrices)
+            validate_queries(queries, matrices, empty_labels)
         except (ValueError, OSError) as exc:
             parser.error(str(exc))
     if args.verify and args.process:

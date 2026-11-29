@@ -154,6 +154,8 @@ static int run_query
     char *path = NULL ;
     GrB_Index *QS = NULL, *QF = NULL, *S = NULL ;
     LAGraph_Graph *G = NULL, *R = NULL ;
+    LAGraph_Graph empty_graph = NULL ;
+    GrB_Matrix empty_adjacency = NULL ;
     LAGraph_RpqPath *paths = NULL ;
     size_t nqs = 0, nqf = 0, ns = 0, nl = 0, path_count = 0 ;
     uint64_t source = 0, target = 0 ;
@@ -223,6 +225,31 @@ static int run_query
             else G[a] = graph[k].graph ;
             break ;
         }
+        // An absent relation has no edges. Share one empty graph for all
+        // missing labels; retain the automaton so star/optional paths still
+        // accept the empty word. This setup is outside algorithm timing.
+        if (G[a] == NULL)
+        {
+            if (empty_graph == NULL)
+            {
+                if (graph_count == 0)
+                {
+                    info = GrB_INVALID_VALUE ;
+                    goto cleanup ;
+                }
+                GrB_Index order = 0 ;
+                info = GrB_Matrix_nrows (&order, graph[0].graph->A) ;
+                if (info != GrB_SUCCESS) goto cleanup ;
+                info = GrB_Matrix_new (&empty_adjacency, GrB_BOOL, order, order) ;
+                if (info != GrB_SUCCESS) goto cleanup ;
+                info = GrB_set (empty_adjacency, GrB_ROWMAJOR, GrB_STORAGE_ORIENTATION_HINT) ;
+                if (info != GrB_SUCCESS) goto cleanup ;
+                info = LAGraph_New (&empty_graph, &empty_adjacency,
+                    LAGraph_ADJACENCY_DIRECTED, msg) ;
+                if (info != GrB_SUCCESS) goto cleanup ;
+            }
+            G[a] = empty_graph ;
+        }
         snprintf (path, path_size, "%s/%" PRId64 ".txt", prefix, label) ;
         info = read_graph (&R[a], path, msg) ;
         if (info != GrB_SUCCESS) goto cleanup ;
@@ -265,6 +292,8 @@ cleanup:
     LAGraph_2RpqPath_FreePaths (&paths, path_count, NULL) ;
     if (R != NULL)
         for (size_t a = 0 ; a < nl ; a++) LAGraph_Delete (&R[a], NULL) ;
+    LAGraph_Delete (&empty_graph, NULL) ;
+    GrB_free (&empty_adjacency) ;
     LAGraph_Free ((void **) &path, NULL) ;
     LAGraph_Free ((void **) &QS, NULL) ;
     LAGraph_Free ((void **) &QF, NULL) ;
