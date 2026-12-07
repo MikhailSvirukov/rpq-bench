@@ -23,6 +23,20 @@ def relation_type(value):
     return 'R' + value.encode('utf-8').hex()
 
 
+def readable_relation_type(value):
+    """Readable names in the workload namespaces; exact encoding otherwise.
+
+    Export checks for collisions across the complete graph alphabet.
+    """
+    original = value
+    for prefix in ('http://www.wikidata.org/prop/direct/',
+                   'http://yago-knowledge.org/resource/'):
+        if value.startswith(prefix):
+            value = value[len(prefix):]
+            break
+    return value if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', value) else relation_type(original)
+
+
 def mapping(path):
     with path.open(encoding='utf-8-sig') as f:
         for number, raw in enumerate(f, 1):
@@ -121,7 +135,7 @@ def validate_output(folder, engine, n, label_info):
                     counts[ident] += 1
     else:
         node = re.compile(r'V([1-9][0-9]*) :Vertex iri:(".*")\Z')
-        edge = re.compile(r'V([1-9][0-9]*)->V([1-9][0-9]*) :(R[0-9a-f]+)\Z')
+        edge = re.compile(r'V([1-9][0-9]*)->V([1-9][0-9]*) :([A-Za-z][A-Za-z0-9_]*)\Z')
         with (folder / 'graph.qm').open() as f:
             for line in f:
                 line = line.rstrip('\n')
@@ -163,9 +177,9 @@ def run(engine):
     label_info, types = {}, set()
     for ident, term in mapping(edges_path):
         expanded = iri(term, ep)
-        typename = relation_type(expanded)
+        typename = readable_relation_type(expanded)
         if ident in label_info or typename in types:
-            raise ValueError('edge map IDs and expanded label IRIs must be unique')
+            raise ValueError('edge map IDs and exported relationship types must be unique')
         types.add(typename)
         label_info[ident] = dict(iri=expanded, type=typename)
     if not label_info:
@@ -228,7 +242,7 @@ def run(engine):
             report['validation'] = validate_output(folder, engine, n, label_info)
         if engine == 'falkordb':
             command = ['falkordb-bulk-insert', 'GRAPH_NAME', '--enforce-schema', '--id-type', 'INTEGER',
-                       '--nodes', 'Vertex.csv', '--index', 'Vertex:iri']
+                       '--nodes', 'Vertex.csv', '--index', 'Vertex:id', '--index', 'Vertex:iri']
             for ident, item in sorted(label_info.items()):
                 if item['edges']:
                     command += ['--relations-with-type', item['type'], f'E{ident}.csv']

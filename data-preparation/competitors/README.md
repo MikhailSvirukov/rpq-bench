@@ -65,8 +65,11 @@ Inverse query steps traverse the original relationships backwards.
 ### Names and namespaces
 
 Node identifiers in Quad Model are `V<dense-id>`; FalkorDB stores the same
-numeric ID in `Vertex.id`. Query constants bind through the `iri` property,
-so no database-assigned internal ID is embedded in a query.
+numeric ID in `Vertex.id`. With `--id-type INTEGER`, the bulk loader stores
+`id:ID` as an integer property (not a database-assigned internal ID).
+FalkorDB queries bind constants through this property when the generator is
+provided with the actual graph's `vertices.txt`; otherwise they use `iri`.
+MillenniumDB and PathFinder continue to bind by `iri`.
 
 Short names such as `Q42` and `P31` are expanded using `entity_uri_prefix`
 and `predicate_uri_prefix` in the input's `format.json`. Full IRIs remain
@@ -82,21 +85,30 @@ The same prefix flags are available in all three converters. They must match
 the maps being supplied. In particular, the YAGO queries below use full YAGO
 resource IRIs; unexpanded short-name properties would not bind their endpoints.
 
-Relationship types are `R` followed by the complete UTF-8 hexadecimal encoding
-of the full predicate IRI. This is an injective encoding into identifiers
-accepted by all three engines. The query generator uses exactly the same
-function. Original numeric label IDs and IRIs remain in `conversion.json`.
+All three engines use readable relationship types: Wikidata `P31`, `P279`, YAGO
+`livesIn`, `isLocatedIn`, and Pokec `friend`. Only the two known Wikidata-direct
+and YAGO-resource namespaces are shortened. Other IRIs and names that are not
+identifiers accepted by the three engines use the hexadecimal encoding. The exporter rejects
+collisions across the complete alphabet rather than merging distinct labels.
+The query generator and exporter share this naming function. Original numeric
+label IDs, IRIs and exported types remain in `conversion.json`.
+
+The query files require exports with the same readable relationship types.
+A graph previously imported with hexadecimal relationship types needs to be
+exported/imported again; changing the query files alone does not rename its
+relationships. Node identifiers, `iri` properties and the CSV schema retain
+their previous format.
 
 ### Outputs and importing later
 
 - MillenniumDB and PathFinder produce `graph.qm`, with explicit `:Vertex`
   declarations and `iri` string properties, followed by typed directed edges.
-  The two engines use the same data text, so one exported `.qm` can be reused
-  for both. The text can be larger than the source matrices because every
-  edge line carries its encoded relationship type.
+  Both engines use identical data text, including readable relationship types
+  (`P31`, `livesIn`, `friend`) and vertex identifiers, so the same exported
+  `.qm` can be used for either. Their import commands differ.
 - FalkorDB produces `Vertex.csv` with `id:ID,iri:STRING`, and `E<label-id>.csv`
   files with `:START_ID,:END_ID`. `IMPORT.txt` maps each relation CSV to the
-  encoded relationship type using the official loader's
+  readable relationship type using the official loader's
   `--relations-with-type` option. Empty relation CSVs are retained for counting
   but omitted from the loader command. All nodes, including isolates, are
   imported through `Vertex.csv`.
@@ -161,6 +173,25 @@ YAGO uses exactly the **seven original queries** in
 Constants and the complete property-path expressions, including inverses,
 are retained. Short names are expanded only for their known Wikidata namespace.
 
+### MQL relationship names
+
+All nine files for each of MillenniumDB and PathFinder use readable types in the original regular
+expressions, including inverses, alternatives, concatenations and length
+bounds. `ALL ACYCLIC`, `ALL TRAILS`, `ALL SHORTEST WALKS`, endpoint `iri`
+properties, original query IDs and `LIMIT 100000` retain their meaning.
+For example:
+
+```mql
+MATCH (?source:Vertex {iri:"http://www.wikidata.org/entity/Q111"})
+  =[ALL TRAILS ?path (:P31/(:P279)*)]=>(?target:Vertex)
+RETURN ?path LIMIT 100000
+```
+
+The `P31` type is also written into `graph.qm` by
+`lagraph_to_millenniumdb.py` and `lagraph_to_pathfinder.py`; changing the
+statements alone does not rename relationships in an existing database. Original IRIs remain in `conversion.json`.
+The type names follow the [MillenniumDB v1.0.0 lexer](https://github.com/MillenniumDB/MillenniumDB/blob/v1.0.0/src/query/parser/grammar/mql/MQL_Lexer.g4).
+
 ### Pokec: the 330-query PathFinder workload
 
 Pokec comes from the original
@@ -171,8 +202,9 @@ in BFFV/PathFinder, copied byte for byte to `sources/pokec-pathfinder.txt`.
 
 The 330 IDs preserve the original order: 11 fixed starting vertices for each
 inclusive length interval `1..n`, n=1..30. The destination is variable. Original
-Pokec numbers bind through the exported `iri` property; they are not assumed
-to equal dense graph IDs. The original relation `Knows` is mapped to `friend`,
+Pokec numbers bind through the exported `iri` property by default; they are
+not assumed to equal dense graph IDs. Supplying `--pokec-vertices` resolves
+them to the graph's actual numeric `Vertex.id` in FalkorDB queries. The original relation `Knows` is mapped to `friend`,
 the default label of our raw Pokec converter. Set `--pokec-label` when that
 converter was run with a different `--label`.
 
@@ -188,8 +220,24 @@ Pokec FLPQ query is a separate workload and is not used here.
 ### FalkorDB's general-RPQ fallback
 
 553 Wiki queries and all seven YAGO queries use ordinary native Cypher
-patterns. `RETURN DISTINCT p` removes duplicate bindings of the same complete
-path when overlapping variable-length phases admit several partitions.
+patterns. Consecutive repetitions of the same directed label set are combined
+into one exact length interval: six optional `P279` steps become `P279*0..6`.
+The original edge directions are retained, including inverse steps.
+
+A native variable-length segment excludes repeated physical edges within
+itself. Anonymous segments can reuse an edge across different portions of
+the same pattern. When relation types overlap between segments, a complete-path
+predicate explicitly rejects that reuse:
+
+```cypher
+WHERE all(edge IN relationships(p)
+          WHERE single(other IN relationships(p) WHERE id(other)=id(edge)))
+```
+
+This checks edge identity, while allowing repeated vertices. Segments with
+disjoint relationship types need no extra check. `RETURN DISTINCT p` removes
+duplicate bindings of the same complete path through different partitions;
+it does not by itself enforce trails.
 
 The other 23 Wiki queries have a shape that cannot be written as a simple
 linear Cypher pattern. Their statements enumerate trails and apply an exact
@@ -211,6 +259,9 @@ python3 data-preparation/competitors/prepare_queries.py \
   --wiki data-preparation/competitors/sources/wiki.tsv \
   --yago data-preparation/competitors/sources/yago.tsv \
   --pokec data-preparation/competitors/sources/pokec-pathfinder.txt \
+  --wiki-vertices /path/to/WIKI/graph/vertices.txt \
+  --yago-vertices /path/to/YAGO/graph/vertices.txt \
+  --pokec-vertices /path/to/POKEC/graph/vertices.txt \
   --output NEW_QUERY_DIRECTORY --limit 100000
 ```
 
@@ -219,10 +270,35 @@ keep the `data-preparation/lagraph/prepare_queries.py` module alongside
 this repository layout when regenerating. The three data converters do not
 depend on that module.
 
-Only small synthetic data exports were executed during preparation: counts,
-isolated vertices, loops, differently labelled edges, and rejection of a bad
-matrix count were checked. Full Wikidata/YAGO exports and database execution
-were not run. No engine binary is required for these file-format checks.
+The three `--*-vertices` flags are optional and affect only FalkorDB queries.
+They stream the indicated one-based map and retain only endpoint constants.
+A missing required constant is an error. Without a map, a clear message is
+printed and that workload uses `iri`; no numeric IDs are guessed.
+`--falkor-only` generates just the three FalkorDB files and their manifest.
+
+The bundled Wiki file uses numeric IDs from
+`wikidata2.0-release/wikidata-lagraph/graph/vertices.txt` (92,510,251 vertices).
+For example, `Q111` maps to **97** in this graph. IDs from another conversion
+or from older Cypher workloads must not be copied into these statements.
+The bundled YAGO and Pokec files use readable types and `iri` bindings until
+their current vertex maps are supplied. All three remain complete trail
+queries with a global `LIMIT 100000`.
+
+Tests cover synthetic exports, isolated vertices, loops, different labels,
+and invalid matrix counts. The optional runtime checker parses and plans
+all generated FalkorDB statements and compares small-graph results with an
+independent exhaustive trail traversal:
+
+```bash
+python3 -m unittest discover -s data-preparation/competitors/tests -v
+python3 data-preparation/competitors/tests/check_falkor_runtime.py \
+  --container YOUR_DISPOSABLE_FALKORDB_CONTAINER \
+  --queries data-preparation/competitors/queries
+```
+
+The checker uses `docker exec` and `redis-cli` inside the named container.
+It creates and deletes its own uniquely named graph. Full dataset imports
+and full workload execution are not part of this check.
 
 ### Reuse of the bundled sources
 

@@ -31,8 +31,12 @@ class PokecWorkloadTest(unittest.TestCase):
                 for expected,line in zip(rows,lines):
                     ident,statement=line.split(',',1)
                     self.assertEqual(ident,expected['id'])
-                    self.assertIn('iri:"'+expected['source']+'"',statement)
-                    self.assertIn('R667269656e64',statement)  # exact exporter encoding of friend
+                    if engine == 'falkordb':
+                        self.assertIn('iri: "'+expected['source']+'"',statement)
+                        self.assertIn(':friend*',statement)
+                    else:
+                        self.assertIn('iri:"'+expected['source']+'"',statement)
+                        self.assertIn(':friend{',statement)
                     self.assertTrue(statement.endswith(' LIMIT 100000'))
                     suffix=(f"*{expected['lower']}..{expected['upper']}" if engine=='falkordb'
                             else f"{{{expected['lower']},{expected['upper']}}}")

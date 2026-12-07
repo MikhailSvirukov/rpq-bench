@@ -60,6 +60,10 @@ MillenniumDB 1.0.0 and PathFinder have separate files for `ALL ACYCLIC`,
 `ALL TRAILS`, and `ALL SHORTEST WALKS`. FalkorDB has trails files. There are
 **21 native query files**, each with one semantic and `LIMIT 100000` per query.
 Numbered lines use `original_id,query`; split at the first comma.
+All three engines use readable relationship types: Wikidata `P31`, YAGO
+`livesIn`, and Pokec `friend`. The exporters write these same names into the
+graphs. Graphs previously imported with hexadecimal types must be imported
+with the new types to match these statements.
 
 Regenerate all native statements:
 
@@ -91,6 +95,7 @@ unbounded `+` or `*` would describe a different workload.
 
 ```bash
 python3 -m unittest discover -s data-preparation/lagraph/tests -v
+python3 -m unittest discover -s data-preparation/competitors/tests -v
 ```
 
 Checks use tiny graphs and query automata, including all 330 Pokec source/bound

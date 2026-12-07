@@ -161,6 +161,12 @@ _:blank <knows> <BlankObject> .
             self.assertEqual(result.returncode,0,result.stderr)
             report=json.loads((dest/'conversion.json').read_text())
             self.assertEqual((report['validation']['vertices'],report['validation']['edges']),(3,3))
+            if engine == 'falkordb':
+                self.assertEqual(report['labels']['1']['type'], 'friend')
+                self.assertIn('--index Vertex:id', (dest/'IMPORT.txt').read_text())
+                self.assertEqual((dest/'Vertex.csv').read_text().splitlines(),
+                                 ['id:ID,iri:STRING', '1,1', '2,2', '3,10'])
+
         matrix=self.root/'pokec/graph/1.mtx'
         matrix.write_text(matrix.read_text().replace('3 3 3\n','3 3 99\n'))
         dest=self.root/'bad-export'

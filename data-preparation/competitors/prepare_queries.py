@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import sys
 
-from lagraph_io import relation_type
+from lagraph_io import readable_relation_type, mapping, iri
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / 'lagraph'))
@@ -84,14 +84,14 @@ def parse_query(ident, raw):
     return dict(id=str(ident), source=endpoint(s), target=endpoint(t), tree=tree, raw=raw)
 
 
-def mql_expression(tree):
+def mql_expression(tree, typename=readable_relation_type):
     op = tree[0]
     if op == 'label':
         uri, inverse = tree[1]
-        return ('^' if inverse else '') + ':' + relation_type(uri)
+        return ('^' if inverse else '') + ':' + typename(uri)
     if op in ('/', '|'):
-        return '(' + mql_expression(tree[1]) + op + mql_expression(tree[2]) + ')'
-    return '(' + mql_expression(tree[1]) + ')' + op
+        return '(' + mql_expression(tree[1], typename) + op + mql_expression(tree[2], typename) + ')'
+    return '(' + mql_expression(tree[1], typename) + ')' + op
 
 
 def quoted(value):
@@ -99,29 +99,58 @@ def quoted(value):
 
 
 def mql(query, semantic):
+    typename = readable_relation_type
     mode = dict(simple='ALL ACYCLIC', trails='ALL TRAILS', shortest='ALL SHORTEST WALKS')[semantic]
     def node(name, value):
         properties = ' {iri:' + quoted(value) + '}' if value is not None else ''
         return f'(?{name}:Vertex{properties})'
-    expression=mql_expression(query['tree'])
+    expression=mql_expression(query['tree'], typename)
     if 'bounds' in query:
         low,high=query['bounds']
-        expression=':'+relation_type(query['bounded_label'])+f'{{{low},{high}}}'
+        expression=':'+typename(query['bounded_label'])+f'{{{low},{high}}}'
     return (f'MATCH {node("source", query["source"])}=[{mode} ?path '
             f'{expression}]=>{node("target", query["target"])} RETURN ?path')
+
+
+def falkor_node(query, name):
+    value = query[name]
+    properties = ''
+    if value is not None:
+        if 'vertex_ids' in query:
+            properties = ' {id: ' + str(query['vertex_ids'][value]) + '}'
+        else:
+            properties = ' {iri: ' + quoted(value) + '}'
+    return '(' + name + ':Vertex' + properties + ')'
+
+
+def bind_vertex_ids(queries, path, prefix):
+    """Stream a graph map, retaining only constants used in this workload."""
+    needed = {q[key] for q in queries for key in ('source', 'target') if q[key] is not None}
+    found = {}
+    for ident, term in mapping(path):
+        value = iri(term, prefix)
+        if value in needed:
+            if value in found:
+                raise ValueError(f'{path}: duplicate mapping for {value}')
+            found[value] = ident
+    missing = needed - found.keys()
+    if missing:
+        raise ValueError(f'{path}: missing query vertices: {sorted(missing)}')
+    for query in queries:
+        query['vertex_ids'] = found
 
 
 def falkor_trails(query):
     if 'bounds' in query:
         low,high=query['bounds']
-        relation=relation_type(query['bounded_label'])
-        return (f'MATCH p=(source:Vertex {{iri:{quoted(query["source"])}}})'
+        relation=readable_relation_type(query['bounded_label'])
+        return (f'MATCH p={falkor_node(query, "source")}'
                 f'-[:{relation}*{low}..{high}]->(target:Vertex) RETURN DISTINCT p')
     native = falkor_chain(query)
     if native is not None:
         return native
     states, finals, transitions = base.make_automaton(query['tree'])
-    steps = [dict(src=a, dst=b, rel=relation_type(label), inv=reverse)
+    steps = [dict(src=a, dst=b, rel=readable_relation_type(label), inv=reverse)
              for (a, (label, reverse)), b in sorted(transitions.items())]
     # Cypher map keys are bare identifiers; JSON booleans/quoted values are valid.
     transition_text = '[' + ','.join('{' + ','.join(k + ':' + quoted(v) for k, v in step.items()) + '}'
@@ -133,13 +162,10 @@ def falkor_trails(query):
         hop += '>'
     elif directions == {True}:
         hop = '<' + hop
-    def node(name, value):
-        properties = ' {iri:' + quoted(value) + '}' if value is not None else ''
-        return f'({name}:Vertex{properties})'
     fixed = []
     for name, value in [('source', query['source']), ('target', query['target'])]:
         if value is not None:
-            fixed.append(node(name, value))
+            fixed.append(falkor_node(query, name))
     # Binding the known endpoint first lets the planner start there; all paths
     # still run logically from source to target. A self-loop can match either
     # direction in the automaton, but the native trail itself is emitted once.
@@ -183,20 +209,36 @@ def falkor_chain(query):
     parts = chain_parts(query['tree'])
     if parts is None or any(len({inverse for label, inverse in labels}) != 1 for labels, lo, hi in parts):
         return None
-    def node(name, value):
-        props = ' {iri:' + quoted(value) + '}' if value is not None else ''
-        return '(' + name + ':Vertex' + props + ')'
-    pattern = node('source', query['source'])
+    # Consecutive repetitions of the same single-hop alphabet form a
+    # contiguous length interval: e.g. R?/R? is exactly R*0..2.
+    merged = []
+    for labels, lo, hi in parts:
+        if merged and merged[-1][0] == labels:
+            prev, a, b = merged.pop()
+            merged.append((prev, a + lo, None if b is None or hi is None else b + hi))
+        else:
+            merged.append((labels, lo, hi))
+    parts = merged
+    pattern = falkor_node(query, 'source')
     for i, (labels, lo, hi) in enumerate(parts):
-        types = '|'.join(relation_type(label) for label, inv in sorted(labels))
+        types = '|'.join(readable_relation_type(label) for label, inv in sorted(labels))
         repeat = '' if (lo, hi) == (1, 1) else f'*{lo}..{hi if hi is not None else ""}'
         edge = f'-[:{types}{repeat}]-'
         edge = '<' + edge if next(iter(labels))[1] else edge + '>'
         pattern += edge
-        pattern += node('target', query['target']) if i == len(parts) - 1 else '()'
+        pattern += falkor_node(query, 'target') if i == len(parts) - 1 else '()'
     # Overlapping phases such as R*/R* can bind the same graph path through
     # several partitions. The requested result is a set of complete paths.
-    return 'MATCH p=' + pattern + ' RETURN DISTINCT p'
+    seen, overlap = set(), False
+    for labels, lo, hi in parts:
+        current = {label for label, inverse in labels}
+        overlap |= bool(seen & current)
+        seen.update(current)
+    # Falkor's per-segment trail check does not exclude reuse between anonymous
+    # segments. Check physical edge IDs over the complete path when types overlap.
+    guard = (' WHERE all(edge IN relationships(p) WHERE '
+             'single(other IN relationships(p) WHERE id(other)=id(edge)))') if overlap else ''
+    return 'MATCH p=' + pattern + guard + ' RETURN DISTINCT p'
 
 
 def main():
@@ -207,6 +249,10 @@ def main():
     ap.add_argument('--pokec-label',default='friend',help='label used by convert_pokec.py')
     ap.add_argument('--output', type=Path, required=True)
     ap.add_argument('--limit', type=int, default=100000, help='global path-result limit per query (default: 100000)')
+    for dataset in ('wiki', 'yago', 'pokec'):
+        ap.add_argument(f'--{dataset}-vertices', type=Path,
+                        help='actual graph vertices.txt; bind Falkor constants by numeric id')
+    ap.add_argument('--falkor-only', action='store_true', help='generate only the three FalkorDB files')
     args = ap.parse_args()
     if args.limit < 1:
         ap.error('--limit must be positive')
@@ -227,9 +273,18 @@ def main():
         query=parse_query(row['id'],pokec_sparql(row,args.pokec_label))
         query.update(bounds=(row['lower'],row['upper']),bounded_label=args.pokec_label)
         pokec.append(query)
+    for name, queries, prefix in [('wiki', wiki, 'http://www.wikidata.org/entity/'),
+                                  ('yago', yago, 'http://yago-knowledge.org/resource/'),
+                                  ('pokec', pokec, '')]:
+        vertices = getattr(args, name + '_vertices')
+        if vertices is not None:
+            print(f'Reading {name} vertex constants from {vertices}', flush=True)
+            bind_vertex_ids(queries, vertices, prefix)
+        else:
+            print(f'{name}: no vertex map supplied; Falkor constants use the iri property', file=sys.stderr)
     args.output.mkdir(parents=True)
     manifest = []
-    for engine in ['millenniumdb', 'pathfinder', 'falkordb']:
+    for engine in (['falkordb'] if args.falkor_only else ['millenniumdb', 'pathfinder', 'falkordb']):
         folder = args.output / engine
         folder.mkdir()
         for name, workload in [('wiki', wiki), ('yago', yago),('pokec',pokec)]:
