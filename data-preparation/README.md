@@ -62,8 +62,9 @@ MillenniumDB 1.0.0 and PathFinder have separate files for `ALL ACYCLIC`,
 Numbered lines use `original_id,query`; split at the first comma.
 All three engines use readable relationship types: Wikidata `P31`, YAGO
 `livesIn`, and Pokec `friend`. The exporters write these same names into the
-graphs. Graphs previously imported with hexadecimal types must be imported
-with the new types to match these statements.
+graphs. Endpoint properties also use local names (`Q111`, `Argentina`, or
+Pokec's original number), without URI prefixes. Graphs previously imported
+with full URI properties or hexadecimal types require a matching export/import.
 
 Regenerate all native statements:
 

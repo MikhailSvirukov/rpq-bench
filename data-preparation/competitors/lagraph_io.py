@@ -10,31 +10,39 @@ import shlex
 import tempfile
 
 
-def iri(term, prefix=''):
+def short_name(term, prefix=''):
+    """Use the same namespace-free value in graph properties and queries.
+
+    format.json describes the input namespace; it never asks us to prepend it.
+    Unknown full IRIs are rejected instead of silently creating unmatchable data.
+    """
     if term.startswith('<') and term.endswith('>'):
         term = term[1:-1]
-    if re.match(r'^[A-Za-z][A-Za-z0-9+.-]*:', term):
-        return term
-    return prefix + term
+    prefixes = ([prefix] if prefix else []) + [
+        scheme + namespace
+        for scheme in ('http://', 'https://')
+        for namespace in ('www.wikidata.org/entity/',
+                          'www.wikidata.org/prop/direct/',
+                          'yago-knowledge.org/resource/')]
+    for namespace in prefixes:
+        if term.startswith(namespace):
+            term = term[len(namespace):]
+            break
+    if not term or re.match(r'^[A-Za-z][A-Za-z0-9+.-]*:', term):
+        raise ValueError(f'unsupported or empty local name: {term!r}; '
+                         'supply the input namespace with --vertex-prefix or --label-prefix')
+    return term
 
 
 def relation_type(value):
-    # Encode every byte, so valid-looking names cannot collide with escaped ones.
+    # Encode bytes only when the local name is not a legal relationship type.
     return 'R' + value.encode('utf-8').hex()
 
 
 def readable_relation_type(value):
-    """Readable names in the workload namespaces; exact encoding otherwise.
-
-    Export checks for collisions across the complete graph alphabet.
-    """
-    original = value
-    for prefix in ('http://www.wikidata.org/prop/direct/',
-                   'http://yago-knowledge.org/resource/'):
-        if value.startswith(prefix):
-            value = value[len(prefix):]
-            break
-    return value if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', value) else relation_type(original)
+    """A shared namespace-free relationship name; export rejects collisions."""
+    value = short_name(value)
+    return value if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', value) else relation_type(value)
 
 
 def mapping(path):
@@ -162,8 +170,8 @@ def run(engine):
     ap.add_argument('input', type=Path, help='dataset directory; map paths are read from format.json when supplied')
     ap.add_argument('output', type=Path, help='new directory, never overwritten')
     ap.add_argument('--validate', action='store_true', help='re-read output and compare all vertex/edge counts with input, per label')
-    ap.add_argument('--vertex-prefix', help='IRI namespace for shortened vertex names; otherwise read format.json')
-    ap.add_argument('--label-prefix', help='IRI namespace for shortened edge names; otherwise read format.json')
+    ap.add_argument('--vertex-prefix', help='input vertex namespace to remove; otherwise read format.json (never prepend)')
+    ap.add_argument('--label-prefix', help='input edge namespace to remove; otherwise read format.json (never prepend)')
     args = ap.parse_args()
     source, output = args.input.resolve(), args.output.resolve()
     if output.exists() or source == output or source in output.parents:
@@ -176,7 +184,7 @@ def run(engine):
     ep = args.label_prefix if args.label_prefix is not None else metadata.get('predicate_uri_prefix', '')
     label_info, types = {}, set()
     for ident, term in mapping(edges_path):
-        expanded = iri(term, ep)
+        expanded = short_name(term, ep)
         typename = readable_relation_type(expanded)
         if ident in label_info or typename in types:
             raise ValueError('edge map IDs and exported relationship types must be unique')
@@ -214,12 +222,12 @@ def run(engine):
                 writer.writerow(['id:ID', 'iri:STRING'])
                 for ident, term in mapping(vertices_path):
                     bitmap.add(ident)
-                    writer.writerow([ident, iri(term, vp)])
+                    writer.writerow([ident, short_name(term, vp)])
         else:
             with (folder / 'graph.qm').open('w') as f:
                 for ident, term in mapping(vertices_path):
                     bitmap.add(ident)
-                    value = json.dumps(iri(term, vp), ensure_ascii=False)
+                    value = json.dumps(short_name(term, vp), ensure_ascii=False)
                     f.write(f'V{ident} :Vertex iri:{value}\n')
         bitmap.finish()
         del bitmap
@@ -237,7 +245,7 @@ def run(engine):
             print(f'label {ident}: {item["edges"]:,} edges', flush=True)
         report = dict(engine=engine, input=str(source), vertices=n,
                       edges=sum(item['edges'] for item in label_info.values()),
-                      vertex_prefix=vp, label_prefix=ep, labels=label_info)
+                      vertex_prefix='', label_prefix='', naming='local-name-v1', labels=label_info)
         if args.validate:
             report['validation'] = validate_output(folder, engine, n, label_info)
         if engine == 'falkordb':

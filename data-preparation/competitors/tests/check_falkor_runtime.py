@@ -84,9 +84,9 @@ def main():
                         if b == vertex:
                             moves.append((a,True))
                         for end in {m[0] for m in moves}:
-                            next_states = {transitions[(state,('http://www.wikidata.org/prop/direct/'+label,inv))]
+                            next_states = {transitions[(state,(label,inv))]
                                 for state in states for v,inv in moves if v == end
-                                and (state,('http://www.wikidata.org/prop/direct/'+label,inv)) in transitions}
+                                and (state,(label,inv)) in transitions}
                             if next_states:
                                 visit(end, next_states, visited_nodes+[end], used+[i])
                 for start in range(5):

@@ -22,7 +22,7 @@ class MqlQueriesTest(unittest.TestCase):
             text = queries.mql(query, semantic)
             self.assertIn(mode + ' ?path', text)
             self.assertIn('(:P31/((^:P279|:P131))*)', text)
-            self.assertIn('iri:"http://www.wikidata.org/entity/Q111"', text)
+            self.assertIn('iri:"Q111"', text)
             self.assertTrue(text.endswith('RETURN ?path'))
             self.assertNotIn(':R', text)
         query.update(bounds=(1,30), bounded_label='friend')
@@ -51,7 +51,7 @@ class MqlQueriesTest(unittest.TestCase):
                 self.assertEqual([report['labels'][str(i)]['type'] for i in [1,2]], ['P31','P279'])
                 lines = (dest/'graph.qm').read_text().splitlines()
                 self.assertEqual(lines[-3:], ['V1->V2 :P31', 'V2->V1 :P31', 'V1->V1 :P279'])
-                self.assertIn('V3 :Vertex iri:"http://www.wikidata.org/entity/Q999"', lines)
+                self.assertIn('V3 :Vertex iri:"Q999"', lines)
             self.assertEqual((root/'millenniumdb/graph.qm').read_bytes(),
                              (root/'pathfinder/graph.qm').read_bytes())
             query = queries.parse_query('1', '<Q111> <P31>/^<P279> ?target')

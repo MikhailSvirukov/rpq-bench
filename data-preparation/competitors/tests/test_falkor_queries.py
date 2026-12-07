@@ -58,7 +58,8 @@ class FalkorQueriesTest(unittest.TestCase):
                           ('friend','friend')]:
             self.assertEqual(readable_relation_type(uri), name)
         value = 'https://other.example/P31'
-        self.assertEqual(readable_relation_type(value), relation_type(value))
+        with self.assertRaisesRegex(ValueError, 'unsupported'):
+            readable_relation_type(value)
 
     def test_general_alternatives_and_inverses_keep_dfa_filter(self):
         query = queries.parse_query('1', '?s (<P31>/<P279>|^<P31>)* <Q111>')

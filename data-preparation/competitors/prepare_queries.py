@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import sys
 
-from lagraph_io import readable_relation_type, mapping, iri
+from lagraph_io import readable_relation_type, mapping, short_name
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / 'lagraph'))
@@ -54,13 +54,11 @@ class Parser(base.PathParser):
         return invert(result) if flip else result
 
 
-def expand_labels(tree):
+def normalize_labels(tree):
     if tree[0] == 'label':
-        uri, inv = tree[1]
-        if re.fullmatch(r'P[1-9][0-9]*', uri):
-            uri = 'http://www.wikidata.org/prop/direct/' + uri
-        return ('label', (uri, inv))
-    return (tree[0], *(expand_labels(c) for c in tree[1:]))
+        name, inverse = tree[1]
+        return ('label', (short_name(name), inverse))
+    return (tree[0], *(normalize_labels(child) for child in tree[1:]))
 
 
 def endpoint(term):
@@ -68,10 +66,7 @@ def endpoint(term):
         return None
     if not (term.startswith('<') and term.endswith('>')):
         raise ValueError('only IRI endpoints are supported in these workloads')
-    value = term[1:-1]
-    if re.fullmatch(r'Q[1-9][0-9]*', value):
-        value = 'http://www.wikidata.org/entity/' + value
-    return value
+    return short_name(term)
 
 
 def parse_query(ident, raw):
@@ -80,7 +75,7 @@ def parse_query(ident, raw):
     if not match:
         raise ValueError(f'{ident}: expected source path destination')
     s, expression, t = match.groups()
-    tree = expand_labels(Parser(expression).parse())
+    tree = normalize_labels(Parser(expression).parse())
     return dict(id=str(ident), source=endpoint(s), target=endpoint(t), tree=tree, raw=raw)
 
 
@@ -128,7 +123,7 @@ def bind_vertex_ids(queries, path, prefix):
     needed = {q[key] for q in queries for key in ('source', 'target') if q[key] is not None}
     found = {}
     for ident, term in mapping(path):
-        value = iri(term, prefix)
+        value = short_name(term, prefix)
         if value in needed:
             if value in found:
                 raise ValueError(f'{path}: duplicate mapping for {value}')

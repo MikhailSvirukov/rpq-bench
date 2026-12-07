@@ -1,7 +1,7 @@
-1,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path (((:isMarriedTo/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/Argentina"}) RETURN ?path LIMIT 100000
-2,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path (((:hasChild/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/Japan"}) RETURN ?path LIMIT 100000
-3,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path (((:influences/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/Sweden"}) RETURN ?path LIMIT 100000
-4,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path ((:livesIn/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/United_States"}) RETURN ?path LIMIT 100000
-5,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path (((:hasSuccessor/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/India"}) RETURN ?path LIMIT 100000
-6,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path (((:hasPredecessor/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/Germany"}) RETURN ?path LIMIT 100000
-7,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path (((:hasAcademicAdvisor/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/Netherlands"}) RETURN ?path LIMIT 100000
+1,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path (((:isMarriedTo/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"Argentina"}) RETURN ?path LIMIT 100000
+2,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path (((:hasChild/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"Japan"}) RETURN ?path LIMIT 100000
+3,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path (((:influences/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"Sweden"}) RETURN ?path LIMIT 100000
+4,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path ((:livesIn/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"United_States"}) RETURN ?path LIMIT 100000
+5,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path (((:hasSuccessor/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"India"}) RETURN ?path LIMIT 100000
+6,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path (((:hasPredecessor/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"Germany"}) RETURN ?path LIMIT 100000
+7,MATCH (?source:Vertex)=[ALL SHORTEST WALKS ?path (((:hasAcademicAdvisor/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"Netherlands"}) RETURN ?path LIMIT 100000

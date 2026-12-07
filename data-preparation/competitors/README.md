@@ -71,33 +71,29 @@ FalkorDB queries bind constants through this property when the generator is
 provided with the actual graph's `vertices.txt`; otherwise they use `iri`.
 MillenniumDB and PathFinder continue to bind by `iri`.
 
-Short names such as `Q42` and `P31` are expanded using `entity_uri_prefix`
-and `predicate_uri_prefix` in the input's `format.json`. Full IRIs remain
-unchanged. For short-name maps without that metadata, provide the prefixes:
+Both graph exports and generated queries use names **without URI prefixes**:
+Wikidata `Q111` and `P31`, YAGO `Argentina` and `livesIn`, and Pokec's
+original vertex number and `friend`. The shared `short_name` function strips
+angle brackets and the known Wikidata/YAGO namespaces. Already shortened
+names remain unchanged. Namespace metadata is never prepended; the optional
+`--vertex-prefix` and `--label-prefix` specify additional input namespaces
+to remove. Unknown full IRIs produce an error.
 
-```bash
-python3 data-preparation/competitors/lagraph_to_pathfinder.py YAGO_LAGRAPH YAGO_PATHFINDER \
-  --vertex-prefix http://yago-knowledge.org/resource/ \
-  --label-prefix http://yago-knowledge.org/resource/ --validate
-```
+The property retains the name `iri`, but contains the local string. For example,
+the exporter writes `V1 :Vertex iri:"Q111"` and the MQL query uses
+`(?source:Vertex {iri:"Q111"})`. The named node is `V1`; `(Q111)` would refer
+to a different node. FalkorDB numeric endpoint bindings remain IDs from the
+actual graph map.
 
-The same prefix flags are available in all three converters. They must match
-the maps being supplied. In particular, the YAGO queries below use full YAGO
-resource IRIs; unexpanded short-name properties would not bind their endpoints.
+All three engines use readable relationship types: `P31`, `P279`, `livesIn`,
+and `friend`. Local names that are not valid type identifiers use hexadecimal
+encoding. Exporter and query generator share the same naming function, and
+export rejects colliding types. Dense IDs and exported names are recorded in
+`conversion.json`; new exports declare `"naming": "local-name-v1"`.
 
-All three engines use readable relationship types: Wikidata `P31`, `P279`, YAGO
-`livesIn`, `isLocatedIn`, and Pokec `friend`. Only the two known Wikidata-direct
-and YAGO-resource namespaces are shortened. Other IRIs and names that are not
-identifiers accepted by the three engines use the hexadecimal encoding. The exporter rejects
-collisions across the complete alphabet rather than merging distinct labels.
-The query generator and exporter share this naming function. Original numeric
-label IDs, IRIs and exported types remain in `conversion.json`.
-
-The query files require exports with the same readable relationship types.
-A graph previously imported with hexadecimal relationship types needs to be
-exported/imported again; changing the query files alone does not rename its
-relationships. Node identifiers, `iri` properties and the CSV schema retain
-their previous format.
+Existing imports with full URI properties or old hexadecimal types do not
+match the new statements. Update the export and import together with the
+queries; editing query files does not modify an imported database.
 
 ### Outputs and importing later
 

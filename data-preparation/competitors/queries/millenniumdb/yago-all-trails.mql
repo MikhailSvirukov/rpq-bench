@@ -1,7 +1,0 @@
-1,MATCH (?source:Vertex)=[ALL TRAILS ?path (((:isMarriedTo/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/Argentina"}) RETURN ?path LIMIT 100000
-2,MATCH (?source:Vertex)=[ALL TRAILS ?path (((:hasChild/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/Japan"}) RETURN ?path LIMIT 100000
-3,MATCH (?source:Vertex)=[ALL TRAILS ?path (((:influences/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/Sweden"}) RETURN ?path LIMIT 100000
-4,MATCH (?source:Vertex)=[ALL TRAILS ?path ((:livesIn/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/United_States"}) RETURN ?path LIMIT 100000
-5,MATCH (?source:Vertex)=[ALL TRAILS ?path (((:hasSuccessor/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/India"}) RETURN ?path LIMIT 100000
-6,MATCH (?source:Vertex)=[ALL TRAILS ?path (((:hasPredecessor/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/Germany"}) RETURN ?path LIMIT 100000
-7,MATCH (?source:Vertex)=[ALL TRAILS ?path (((:hasAcademicAdvisor/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(?target:Vertex {iri:"http://yago-knowledge.org/resource/Netherlands"}) RETURN ?path LIMIT 100000
