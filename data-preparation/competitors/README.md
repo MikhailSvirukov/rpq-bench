@@ -1,5 +1,10 @@
 # LAGraph data exports and native path-query workloads
 
+**MillenniumDB / PathFinder: new imports use readable named vertices and
+relationship types.** The current MQL query files target this format. Statements
+for the previous imports are preserved in `queries/legacy-import/`; they must
+not be mixed with a new graph export. No database is modified by these tools.
+
 These tools consume an already prepared LAGraph graph: `vertices.txt`,
 `edges.txt`, and `graph/<positive-label-id>.mtx` (or `.txt`). They do not read
 the original RDF dump, start database servers, or import data into databases.
@@ -51,8 +56,10 @@ partially converted output directory.
 Each converter:
 
 1. Reads graph dimensions and label IDs from the matrices and `edges.txt`.
-2. Emits every mapped vertex, including isolated ones, with its original dense
-   one-based ID and an `iri` property.
+2. Emits every mapped vertex, including isolated ones. Quad Model uses the
+   readable local name as its named-node identifier and retains the original
+   dense one-based ID in `id`, plus the local string in `iri`. FalkorDB keeps
+   its numeric `Vertex.id` and local `iri` property.
 3. Emits exactly one directed relationship per stored matrix coordinate,
    preserving loops and differently labelled edges between the same nodes.
 4. Writes `conversion.json` with source counts, label names and target types,
@@ -64,12 +71,15 @@ Inverse query steps traverse the original relationships backwards.
 
 ### Names and namespaces
 
-Node identifiers in Quad Model are `V<dense-id>`; FalkorDB stores the same
-numeric ID in `Vertex.id`. With `--id-type INTEGER`, the bulk loader stores
+Node identifiers in Quad Model are the graph's local names: `Q111`,
+`Argentina`, `United_States`. Numeric Pokec names become `N_1632803` because
+an MQL named-node identifier must begin with a letter. FalkorDB stores the
+original dense numeric ID in `Vertex.id`. With `--id-type INTEGER`, the bulk loader stores
 `id:ID` as an integer property (not a database-assigned internal ID).
 FalkorDB queries bind constants through this property when the generator is
 provided with the actual graph's `vertices.txt`; otherwise they use `iri`.
-MillenniumDB and PathFinder continue to bind by `iri`.
+MillenniumDB and PathFinder bind constants directly by named-node identifier;
+they do not search the `iri` property.
 
 Both graph exports and generated queries use names **without URI prefixes**:
 Wikidata `Q111` and `P31`, YAGO `Argentina` and `livesIn`, and Pokec's
@@ -80,16 +90,30 @@ names remain unchanged. Namespace metadata is never prepended; the optional
 to remove. Unknown full IRIs produce an error.
 
 The property retains the name `iri`, but contains the local string. For example,
-the exporter writes `V1 :Vertex iri:"Q111"` and the MQL query uses
-`(?source:Vertex {iri:"Q111"})`. The named node is `V1`; `(Q111)` would refer
-to a different node. FalkorDB numeric endpoint bindings remain IDs from the
-actual graph map.
+the exporter writes `Q111 :Vertex id:97 iri:"Q111"` when Q111 has dense ID 97,
+and the MQL query uses `(Q111)`. A vertex's numeric position in the LAGraph
+matrices is not used as its name. FalkorDB endpoint bindings remain unchanged.
 
-All three engines use readable relationship types: `P31`, `P279`, `livesIn`,
-and `friend`. Local names that are not valid type identifiers use hexadecimal
-encoding. Exporter and query generator share the same naming function, and
-export rejects colliding types. Dense IDs and exported names are recorded in
-`conversion.json`; new exports declare `"naming": "local-name-v1"`.
+Quad Model uses readable relationship types: `P31`, `P279`, `livesIn`, and
+`friend`. The shared `quad_name` function preserves legal local identifiers.
+Other names receive `N_` followed by their readable characters, with only
+unsupported UTF-8 bytes escaped as `_XX`. The `N_` namespace is reserved:
+underscores are escaped inside it, so `a-b`, `a_2Db`, and `N_a_2Db` stay
+distinct. The Boolean tokens `true` and `false` are escaped too. No complete
+URI or label is converted into an opaque `R<hex>` identifier.
+
+The exporter and MQL generator use this same function for both endpoints and
+types. New Quad Model exports declare `"naming": "quad-local-names-v2"`.
+`conversion.json` records label names, exported types and counts; node records
+retain the original ID and local name. FalkorDB's existing naming scheme and
+query files are not changed by this update.
+
+To resolve matrix coordinates to named endpoints, Quad Model conversion uses
+two temporary disk-backed files: eight bytes per vertex for offsets, plus
+the ASCII names and one separator byte per vertex. For 92,510,251 vertices,
+the offset file is about 740 MB (706 MiB). These files live beside the new
+output during conversion and are removed when it finishes or fails. The
+converter does not build a graph-sized Python dictionary or change its input.
 
 Existing imports with full URI properties or old hexadecimal types do not
 match the new statements. Update the export and import together with the
@@ -98,7 +122,8 @@ queries; editing query files does not modify an imported database.
 ### Outputs and importing later
 
 - MillenniumDB and PathFinder produce `graph.qm`, with explicit `:Vertex`
-  declarations and `iri` string properties, followed by typed directed edges.
+  declarations, `id` integer properties and local `iri` string properties,
+  followed by typed directed edges.
   Both engines use identical data text, including readable relationship types
   (`P31`, `livesIn`, `friend`) and vertex identifiers, so the same exported
   `.qm` can be used for either. Their import commands differ.
@@ -118,7 +143,10 @@ Import command references:
 
 The flag re-reads the converted files and compares their actual vertex and
 relationship counts with the original input, separately for every label.
-It also checks ID bounds and node-ID uniqueness. Input body counts must match
+It also checks ID bounds and node-ID uniqueness. For Quad Model, it checks
+the declared named nodes against the ID-to-name lookup and compares every
+exported edge, including its endpoint names and type, with the source matrix.
+Input body counts must match
 their matrix headers even without the flag. The vertex uniqueness bitmap uses
 one bit per vertex, about 12 MB for the current Wikidata graph; no full
 vertex-name dictionary is loaded into memory.
@@ -132,15 +160,17 @@ that an import has been executed successfully.
 queries/
   millenniumdb/
     wiki-all-acyclic.mql       # 576 queries
-    wiki-all-trails.mql        # 576
+    wiki-all-trails.txt        # 576
     wiki-all-shortest.mql      # 576
     yago-all-acyclic.mql        # 7
-    yago-all-trails.mql         # 7
+    yago-all-trails.txt         # 7
     yago-all-shortest.mql       # 7
     pokec-all-acyclic.mql      # 330
     pokec-all-trails.mql       # 330
     pokec-all-shortest.mql     # 330
-  pathfinder/                 # the same nine workload/semantic combinations
+  pathfinder/                 # the same nine combinations, all with .mql suffix
+  millenniumdb-limit-1000000/  # the same nine queries files, LIMIT 1000000
+  legacy-import/              # preserved previous MillenniumDB/PathFinder files
   falkordb/
     wiki-all-trails.cypher        # 576
     yago-all-trails.cypher     # 7
@@ -151,7 +181,9 @@ Every query file uses the existing benchmark convention **`original_id,query`**,
 with one complete native statement per line. Split each line at its **first**
 comma; commas inside the query are part of its syntax. The statement ends in
 `LIMIT 100000`. IDs retain the original values and gaps. Files are `.mql`
-for MillenniumDB/PathFinder and `.cypher` for FalkorDB.
+for MillenniumDB/PathFinder and `.cypher` for FalkorDB, except the two
+historical MillenniumDB trails filenames ending in `.txt`. Extensions do
+not change the statement language. Fresh generation consistently uses `.mql`.
 
 `queries/manifest.tsv` records the semantic and implementation used by every
 query. Its implementation column distinguishes ordinary native patterns from
@@ -167,25 +199,26 @@ This is the single-endpoint workload, separate from FLPQ's any-any subset.
 YAGO uses exactly the **seven original queries** in
 [la-rpq/Datasets/Yago-2S/sparql-queries.txt](https://github.com/SparseLinearAlgebra/la-rpq/blob/main/Datasets/Yago-2S/sparql-queries.txt).
 Constants and the complete property-path expressions, including inverses,
-are retained. Short names are expanded only for their known Wikidata namespace.
+are retained. Namespace prefixes are removed consistently in graph exports
+and MQL queries.
 
 ### MQL relationship names
 
 All nine files for each of MillenniumDB and PathFinder use readable types in the original regular
 expressions, including inverses, alternatives, concatenations and length
-bounds. `ALL ACYCLIC`, `ALL TRAILS`, `ALL SHORTEST WALKS`, endpoint `iri`
-properties, original query IDs and `LIMIT 100000` retain their meaning.
+bounds. Semantic selectors, path expressions, original query IDs and global
+limits are retained. Fixed endpoints use named nodes directly.
 For example:
 
 ```mql
-MATCH (?source:Vertex {iri:"http://www.wikidata.org/entity/Q111"})
-  =[ALL TRAILS ?path (:P31/(:P279)*)]=>(?target:Vertex)
+MATCH (Q111)
+  =[ALL TRAILS ?path (:P31/(:P279)*)]=>(?target)
 RETURN ?path LIMIT 100000
 ```
 
 The `P31` type is also written into `graph.qm` by
 `lagraph_to_millenniumdb.py` and `lagraph_to_pathfinder.py`; changing the
-statements alone does not rename relationships in an existing database. Original IRIs remain in `conversion.json`.
+statements alone does not rename relationships in an existing database.
 The type names follow the [MillenniumDB v1.0.0 lexer](https://github.com/MillenniumDB/MillenniumDB/blob/v1.0.0/src/query/parser/grammar/mql/MQL_Lexer.g4).
 
 ### Pokec: the 330-query PathFinder workload
@@ -198,7 +231,7 @@ in BFFV/PathFinder, copied byte for byte to `sources/pokec-pathfinder.txt`.
 
 The 330 IDs preserve the original order: 11 fixed starting vertices for each
 inclusive length interval `1..n`, n=1..30. The destination is variable. Original
-Pokec numbers bind through the exported `iri` property by default; they are
+Pokec numbers become named nodes `N_<original-number>` in MQL; they are
 not assumed to equal dense graph IDs. Supplying `--pokec-vertices` resolves
 them to the graph's actual numeric `Vertex.id` in FalkorDB queries. The original relation `Knows` is mapped to `friend`,
 the default label of our raw Pokec converter. Set `--pokec-label` when that
@@ -260,6 +293,32 @@ python3 data-preparation/competitors/prepare_queries.py \
   --pokec-vertices /path/to/POKEC/graph/vertices.txt \
   --output NEW_QUERY_DIRECTORY --limit 100000
 ```
+
+For MillenniumDB and PathFinder only, use `--mql-only`. This does not require
+vertex maps, since endpoint names come from the query constants:
+
+```bash
+python3 data-preparation/competitors/prepare_queries.py \
+  --mql-only --output NEW_MQL_QUERIES --limit 100000
+```
+
+Use `--limit 1000000` for the million-path variant. The checked-in files retain
+their previous query text apart from names and endpoint bindings; fresh
+generation may use different variable names or an equivalent explicit mode
+such as `ALL SHORTEST WALKS`.
+
+For a new MillenniumDB graph export:
+
+```bash
+python3 data-preparation/competitors/lagraph_to_millenniumdb.py \
+  /path/to/LAGRAPH_DATASET /path/to/NEW_MDB_EXPORT --validate
+```
+
+Import the resulting `graph.qm` using `IMPORT.txt`, then use the current
+`queries/millenniumdb/` or `queries/millenniumdb-limit-1000000/` files. Until
+that new import is ready, use the corresponding files in
+`queries/legacy-import/` with the old database. PathFinder follows the same
+new named-node format through its own converter and `queries/pathfinder/`.
 
 The generator reuses the repository's standard-library RPQ parser/compiler;
 keep the `data-preparation/lagraph/prepare_queries.py` module alongside

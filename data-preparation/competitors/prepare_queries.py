@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import sys
 
-from lagraph_io import readable_relation_type, mapping, short_name
+from lagraph_io import readable_relation_type, quad_name, mapping, short_name
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / 'lagraph'))
@@ -79,7 +79,7 @@ def parse_query(ident, raw):
     return dict(id=str(ident), source=endpoint(s), target=endpoint(t), tree=tree, raw=raw)
 
 
-def mql_expression(tree, typename=readable_relation_type):
+def mql_expression(tree, typename=quad_name):
     op = tree[0]
     if op == 'label':
         uri, inverse = tree[1]
@@ -94,11 +94,10 @@ def quoted(value):
 
 
 def mql(query, semantic):
-    typename = readable_relation_type
+    typename = quad_name
     mode = dict(simple='ALL ACYCLIC', trails='ALL TRAILS', shortest='ALL SHORTEST WALKS')[semantic]
     def node(name, value):
-        properties = ' {iri:' + quoted(value) + '}' if value is not None else ''
-        return f'(?{name}:Vertex{properties})'
+        return '(' + (quad_name(value) if value is not None else '?' + name) + ')'
     expression=mql_expression(query['tree'], typename)
     if 'bounds' in query:
         low,high=query['bounds']
@@ -247,7 +246,9 @@ def main():
     for dataset in ('wiki', 'yago', 'pokec'):
         ap.add_argument(f'--{dataset}-vertices', type=Path,
                         help='actual graph vertices.txt; bind Falkor constants by numeric id')
-    ap.add_argument('--falkor-only', action='store_true', help='generate only the three FalkorDB files')
+    engines = ap.add_mutually_exclusive_group()
+    engines.add_argument('--falkor-only', action='store_true', help='generate only the three FalkorDB files')
+    engines.add_argument('--mql-only', action='store_true', help='generate only MillenniumDB and PathFinder queries for a new readable-name import')
     args = ap.parse_args()
     if args.limit < 1:
         ap.error('--limit must be positive')
@@ -271,6 +272,8 @@ def main():
     for name, queries, prefix in [('wiki', wiki, 'http://www.wikidata.org/entity/'),
                                   ('yago', yago, 'http://yago-knowledge.org/resource/'),
                                   ('pokec', pokec, '')]:
+        if args.mql_only:
+            continue
         vertices = getattr(args, name + '_vertices')
         if vertices is not None:
             print(f'Reading {name} vertex constants from {vertices}', flush=True)
@@ -279,7 +282,12 @@ def main():
             print(f'{name}: no vertex map supplied; Falkor constants use the iri property', file=sys.stderr)
     args.output.mkdir(parents=True)
     manifest = []
-    for engine in (['falkordb'] if args.falkor_only else ['millenniumdb', 'pathfinder', 'falkordb']):
+    selected = ['millenniumdb', 'pathfinder', 'falkordb']
+    if args.falkor_only:
+        selected = ['falkordb']
+    elif args.mql_only:
+        selected = ['millenniumdb', 'pathfinder']
+    for engine in selected:
         folder = args.output / engine
         folder.mkdir()
         for name, workload in [('wiki', wiki), ('yago', yago),('pokec',pokec)]:
