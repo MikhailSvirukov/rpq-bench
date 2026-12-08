@@ -116,12 +116,26 @@ limit and cannot reserve space against other applications.
 ## YAGO2s
 
 ```bash
-python3 data-preparation/lagraph/convert_yago.py /data/yago-2.5.3-tuple-simple.ttl \
-  --output /data/yago-lagraph --work-dir /scratch/yago-work \
+python3 data-preparation/lagraph/convert_yago.py /data/yago-full/yago-2.5.3-turtle.ttl \
+  --output /data/yago-full-lagraph --work-dir /scratch/yago-full-work \
   --batch-size 50000 --cache-mb 256
 ```
 
-Input is the YAGO2s simple-Turtle export with one complete triple per line;
+Use the official **Full Turtle** export for the seven-query YAGO workload:
+[yago-2.5.3-turtle.7z](https://yago-knowledge.org/data/yago2s/yago-2.5.3-turtle.7z).
+The archive also contains `statistics.txt`; extract the TTL file explicitly:
+
+```bash
+7z e /data/yago-2.5.3-turtle.7z yago-2.5.3-turtle.ttl -o/data/yago-full
+```
+
+Adjust the source path in the conversion command to the extracted file.
+Simple Turtle excludes metafacts and has no `hasSuccessor`/`hasPredecessor`
+edges required by queries 5 and 6. Changing numeric label maps cannot restore
+facts absent from that input. The official archive is 2,477,116,146 bytes; its
+TTL member is 18,514,057,564 bytes, before any converter work/output files.
+
+Input is a YAGO2s Full/Simple Turtle export with one complete triple per line;
 `@base`/`BASE` and `@prefix`/`PREFIX` declarations are expanded. The default base
 is `http://yago-knowledge.org/resource/`. Full-IRI N-Triples is accepted too.
 Plain/gzip/bzip2/xz input is supported; extract `.7z` archives first. Multiline
@@ -137,6 +151,29 @@ The Wikidata selection rules are applied to the YAGO namespace:
    to any relation name, e.g. `knows_r` and `reverse_knows`.
 4. Keep predicates in the YAGO resource namespace and register their labels.
 5. Keep edges only between accepted named YAGO resources; remove exact duplicates.
+
+Fact IDs such as `<id_57>` resolve against the YAGO base like other relative
+IRIs. They are retained as named vertices, including subjects of metafacts.
+Edges such as `<id_57> <hasSuccessor> <George_W._Bush> .` and the corresponding
+`hasPredecessor` edges survive these filters. Fact-ID comments before a triple
+are ignored; no synthetic edge between a fact ID and the original subject is
+invented. Other metafacts are subject to the same selection: literal objects,
+external objects and schema predicates containing `#` are still excluded.
+
+Compile all seven queries against this newly exported graph's own maps:
+
+```bash
+python3 data-preparation/lagraph/prepare_queries.py \
+  data-preparation/competitors/sources/yago.tsv \
+  --vertices /data/yago-full-lagraph/vertices.txt \
+  --edges /data/yago-full-lagraph/edges.txt \
+  --output /data/yago-full-queries
+```
+
+Do not use `--skip-missing` for this full workload. Successful preparation
+reports `"ready": 7` and creates directories `1` through `7`; an absent mapping
+remains an error. Reuse these automata for all three path semantics. They are
+independent of the MillenniumDB/PathFinder readable named-node export.
 
 The original spelling after the known namespace prefix becomes the map key.
 No arbitrary final-slash truncation, percent decoding or schema aliasing is

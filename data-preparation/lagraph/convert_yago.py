@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Convert YAGO2s simple Turtle or N-Triples to a LAGraph entity graph.
+"""Convert YAGO2s Full/Simple Turtle or N-Triples to a LAGraph graph.
 
 One complete triple per line; @base/@prefix directives are supported. General
 multiline Turtle, collections, comma and semicolon abbreviations are rejected.
+Use Full Turtle for all seven YAGO RPQs: Simple Turtle omits the metafacts
+carrying hasPredecessor/hasSuccessor. Named fact IDs in the YAGO namespace are
+preserved as vertices; fact-ID comment lines are ignored, not converted to edges.
 """
 import re
 from urllib.parse import urljoin
@@ -57,7 +60,7 @@ def triples(path):
                     continue
                 match = TRIPLE.fullmatch(line.rstrip('\r\n'))
                 if match is None:
-                    raise ValueError('expected one complete simple-Turtle/N-Triples triple')
+                    raise ValueError('expected one complete YAGO Turtle/N-Triples triple')
                 predicate = match['p']
                 inverse = predicate.startswith(('^','%'))
                 if inverse:
@@ -98,7 +101,7 @@ def convert(args):
                     store.edge(label,a,b)
             store.tick()
         return store.finish(entity_prefix=RESOURCE,predicate_prefix=RESOURCE,
-            metadata=dict(source=str(args.source.resolve()),format='YAGO2s simple Turtle / N-Triples',
+            metadata=dict(source=str(args.source.resolve()),format='YAGO2s Full/Simple Turtle / N-Triples',
                 filters=dict(vertices='YAGO resource IRIs registered before edge filtering',
                     edges='resource--forward resource predicate-->resource',
                     duplicate_key=['source','predicate','target'],self_loops='retained',
