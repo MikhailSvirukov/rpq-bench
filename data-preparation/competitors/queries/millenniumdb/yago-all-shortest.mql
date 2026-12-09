@@ -1,7 +1,7 @@
-1,MATCH (?source)=[ALL SHORTEST WALKS ?path (((:isMarriedTo/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(Argentina) RETURN ?path LIMIT 100000
-2,MATCH (?source)=[ALL SHORTEST WALKS ?path (((:hasChild/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(Japan) RETURN ?path LIMIT 100000
-3,MATCH (?source)=[ALL SHORTEST WALKS ?path (((:influences/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(Sweden) RETURN ?path LIMIT 100000
-4,MATCH (?source)=[ALL SHORTEST WALKS ?path ((:livesIn/(:isLocatedIn)+)/(:dealsWith)+)]=>(United_States) RETURN ?path LIMIT 100000
-5,MATCH (?source)=[ALL SHORTEST WALKS ?path (((:hasSuccessor/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(India) RETURN ?path LIMIT 100000
-6,MATCH (?source)=[ALL SHORTEST WALKS ?path (((:hasPredecessor/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(Germany) RETURN ?path LIMIT 100000
-7,MATCH (?source)=[ALL SHORTEST WALKS ?path (((:hasAcademicAdvisor/:livesIn)/(:isLocatedIn)+)/(:dealsWith)+)]=>(Netherlands) RETURN ?path LIMIT 100000
+1,MATCH (?p)=[ALL SHORTEST WALKS ?path :isMarriedTo/:livesIn/(:isLocatedIn)+/(:dealsWith)+]=>(Argentina) RETURN ?path LIMIT 100000
+2,MATCH (?p)=[ALL SHORTEST WALKS ?path :hasChild/:livesIn/(:isLocatedIn)+/(:dealsWith)+]=>(Japan) RETURN ?path LIMIT 100000
+3,MATCH (?p)=[ALL SHORTEST WALKS ?path :influences/:livesIn/(:isLocatedIn)+/(:dealsWith)+]=>(Sweden) RETURN ?path LIMIT 100000
+4,MATCH (?p)=[ALL SHORTEST WALKS ?path :livesIn/(:isLocatedIn)+/(:dealsWith)+]=>(United_States) RETURN ?path LIMIT 100000
+5,MATCH (?p)=[ALL SHORTEST WALKS ?path :hasSuccessor/:livesIn/(:isLocatedIn)+/(:dealsWith)+]=>(India) RETURN ?path LIMIT 100000
+6,MATCH (?p)=[ALL SHORTEST WALKS ?path :hasPredecessor/:livesIn/(:isLocatedIn)+/(:dealsWith)+]=>(Germany) RETURN ?path LIMIT 100000
+7,MATCH (?p)=[ALL SHORTEST WALKS ?path :hasAcademicAdvisor/:livesIn/(:isLocatedIn)+/(:dealsWith)+]=>(Netherlands) RETURN ?path LIMIT 100000
