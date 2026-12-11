@@ -132,7 +132,8 @@ and progress output add overhead. The monitor's own memory is excluded.
 
 ## Internal algorithm profiling and JIT diagnostics
 
-This profiling branch collects operation timings, predecessor/allocation counters,
+This branch profiles immutable candidate matrices, Boolean Seen and early dependency deduplication.
+It collects operation timings, predecessor/allocation counters,
 structure sizes and reconstruction statistics directly inside LAGraph's C algorithm.
 With `--output DIR`, the Python launcher automatically enables the C driver's
 `--profile DIR/profile-results.tsv` and saves JIT compiler diagnostics to
