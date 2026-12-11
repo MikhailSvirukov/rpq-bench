@@ -1,3 +1,4 @@
+<!-- Variant: immutable candidate matrices, Boolean Seen and early dependency deduplication. -->
 # RPQ path benchmarks
 
 Benchmark for the `LAGraph_2RpqPath_*` API, with a standalone C driver.
