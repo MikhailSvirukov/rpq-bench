@@ -36,11 +36,41 @@ with tempfile.TemporaryDirectory() as temporary:
             assert metadata['exit_code'] == 0 and metadata['verify'] == verify
             assert (output / 'profile-results.tsv').is_file()
             with (output / 'profile-results.tsv').open() as stream:
-                profile_queries = [row['value'] for row in csv.DictReader(stream, delimiter='\t')
-                                   if row['metric'] == 'query']
+                profile_rows = list(csv.DictReader(stream, delimiter='\t'))
+            profile_queries = [row['value'] for row in profile_rows if row['metric'] == 'query']
             assert profile_queries == ['1','2','4'] * 3, profile_queries
+            # A header or invocation identity alone does not prove that the
+            # instrumented algorithm was linked. Require actual work in both
+            # phases and a successful final status for every warmup/measured call.
+            calls = {}
+            for row in profile_rows:
+                calls.setdefault((row['pid'], row['call']), []).append(row)
+            assert len(calls) == 9, calls.keys()
+            for rows in calls.values():
+                assert any(row['phase'] == 'traverse' and row['metric'] == 'product_records'
+                           and int(row['value']) > 0 for row in rows), rows
+                assert any(row['phase'] == 'reconstruct' and row['metric'] == 'loaded_cells'
+                           and int(row['value']) > 0 for row in rows), rows
+                assert any(row['phase'] == 'query' and row['event'] == 'end'
+                           and row['metric'] == 'status' and float(row['value']) == 0
+                           for row in rows), rows
             assert (output / 'jit-errors.log').is_file()
             assert (output / 'samples.tsv').exists() == verify
+    # Restarting after a failed invocation must append algorithm metrics rather
+    # than erase the completed calls from an earlier process.
+    resumed_profile = base / 'resumed-profile.tsv'
+    (base / 'resume-jit').mkdir()
+    direct = [str(root / 'build/rpq_paths_benchmark'), '--profile', str(resumed_profile),
+              '--jit-cache', str(base / 'resume-jit')]
+    for resume_at in (0, 1):
+        subprocess.run([*direct, '--resume-at', str(resume_at), 'all', '0', '2',
+                        '1', '7', str(matrices / '7.txt'), str(queries / '1')],
+                       check=True, capture_output=True, text=True)
+    with resumed_profile.open() as stream:
+        resumed_rows = list(csv.DictReader(stream, delimiter='\t'))
+    assert [row['value'] for row in resumed_rows if row['metric'] == 'query'] == ['1'] * 3
+    assert len({(row['pid'], row['call']) for row in resumed_rows}) == 3
+    assert resumed_profile.read_text().count('pid\tcall\tphase\t') == 1
     bad_profile_path = base / 'missing-directory' / 'profile-results.tsv'
     bad = subprocess.run([str(root / 'build/rpq_paths_benchmark'), '--profile', str(bad_profile_path),
                           'all', '0', '1', '1', '7', str(matrices / '7.txt'), str(queries / '1')],

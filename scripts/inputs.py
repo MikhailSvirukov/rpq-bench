@@ -106,7 +106,7 @@ def query_metadata(directory):
     return source, target, initial, final, labels
 
 
-def validate_queries(queries, matrices):
+def validate_queries(queries, matrices, empty_labels=()):
     # Scan every supplied graph file once, including labels unused by a query:
     # the C driver loads all of them before beginning the benchmark.
     shapes = {label: matrix_shape(path) for label, path in matrices.items()}
@@ -115,9 +115,16 @@ def validate_queries(queries, matrices):
         graph_sizes, nfa_sizes = set(), set()
         for label in labels:
             key = str(abs(label))
-            if key not in matrices:
+            if key not in matrices and key not in empty_labels:
                 raise ValueError(f'{directory}: missing graph matrix for label {key}')
-            graph_sizes.add(shapes[key])
+            if key in shapes:
+                graph_sizes.add(shapes[key])
+            else:
+                # An explicitly omitted empty relation has the common graph
+                # dimension, including when every label in the query is empty.
+                if len(set(shapes.values())) != 1:
+                    raise ValueError(f'{directory}: cannot determine the empty relation dimension')
+                graph_sizes.update(shapes.values())
             nfa_sizes.add(matrix_shape(directory / f'{label}.txt'))
         if len(graph_sizes) != 1 or len(nfa_sizes) != 1:
             raise ValueError(f'{directory}: inconsistent graph or NFA matrix dimensions')

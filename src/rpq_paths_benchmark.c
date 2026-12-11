@@ -28,7 +28,7 @@ typedef int (*QueryFunction)
 (
     LAGraph_RpqPath **, size_t *, LAGraph_Graph *, size_t,
     const GrB_Index *, size_t, const GrB_Index *, size_t, LAGraph_Graph *,
-    const GrB_Index *, size_t, char *
+    const GrB_Index *, size_t, const LAGraph_RpqPathLimits *, char *
 ) ;
 
 /** Read a Matrix Market matrix directly and materialize it by row.
@@ -146,7 +146,7 @@ cleanup:
 static int run_query
 (
     const char *prefix, GraphLabel *graph,
-    size_t graph_count, QueryFunction query,
+    size_t graph_count, QueryFunction query, const LAGraph_RpqPathLimits *limits,
     double *seconds, size_t *count, char *msg
 )
 {
@@ -154,6 +154,8 @@ static int run_query
     char *path = NULL ;
     GrB_Index *QS = NULL, *QF = NULL, *S = NULL ;
     LAGraph_Graph *G = NULL, *R = NULL ;
+    LAGraph_Graph empty_graph = NULL ;
+    GrB_Matrix empty_adjacency = NULL ;
     LAGraph_RpqPath *paths = NULL ;
     size_t nqs = 0, nqf = 0, ns = 0, nl = 0, path_count = 0 ;
     uint64_t source = 0, target = 0 ;
@@ -223,6 +225,31 @@ static int run_query
             else G[a] = graph[k].graph ;
             break ;
         }
+        // An absent relation has no edges. Share one empty graph for all
+        // missing labels; retain the automaton so star/optional paths still
+        // accept the empty word. This setup is outside algorithm timing.
+        if (G[a] == NULL)
+        {
+            if (empty_graph == NULL)
+            {
+                if (graph_count == 0)
+                {
+                    info = GrB_INVALID_VALUE ;
+                    goto cleanup ;
+                }
+                GrB_Index order = 0 ;
+                info = GrB_Matrix_nrows (&order, graph[0].graph->A) ;
+                if (info != GrB_SUCCESS) goto cleanup ;
+                info = GrB_Matrix_new (&empty_adjacency, GrB_BOOL, order, order) ;
+                if (info != GrB_SUCCESS) goto cleanup ;
+                info = GrB_set (empty_adjacency, GrB_ROWMAJOR, GrB_STORAGE_ORIENTATION_HINT) ;
+                if (info != GrB_SUCCESS) goto cleanup ;
+                info = LAGraph_New (&empty_graph, &empty_adjacency,
+                    LAGraph_ADJACENCY_DIRECTED, msg) ;
+                if (info != GrB_SUCCESS) goto cleanup ;
+            }
+            G[a] = empty_graph ;
+        }
         snprintf (path, path_size, "%s/%" PRId64 ".txt", prefix, label) ;
         info = read_graph (&R[a], path, msg) ;
         if (info != GrB_SUCCESS) goto cleanup ;
@@ -251,7 +278,7 @@ static int run_query
     info = query (&paths, &path_count, R, nl,
         single_destination ? QF : QS, single_destination ? nqf : nqs,
         single_destination ? QS : QF, single_destination ? nqs : nqf,
-        G, S, ns, msg) ;
+        G, S, ns, limits, msg) ;
     *seconds = LAGraph_WallClockTime ( ) - begin ;
     progress ("query %s: algorithm returned (info=%d)", prefix, info) ;
     if (info != GrB_SUCCESS) goto cleanup ;
@@ -265,6 +292,8 @@ cleanup:
     LAGraph_2RpqPath_FreePaths (&paths, path_count, NULL) ;
     if (R != NULL)
         for (size_t a = 0 ; a < nl ; a++) LAGraph_Delete (&R[a], NULL) ;
+    LAGraph_Delete (&empty_graph, NULL) ;
+    GrB_free (&empty_adjacency) ;
     LAGraph_Free ((void **) &path, NULL) ;
     LAGraph_Free ((void **) &QS, NULL) ;
     LAGraph_Free ((void **) &QF, NULL) ;
@@ -276,17 +305,50 @@ cleanup:
     return (info) ;
 }
 
+// Journal writes happen outside algorithm timing. Flush each record so a
+// surviving Python parent can resume even after SIGKILL of this process.
+static bool invocation_record (FILE *file, const char *event, size_t index, int info)
+{
+    return (file == NULL || (fprintf (file, "%s\t%zu\t%d\n", event, index, info) >= 0 &&
+        fflush (file) == 0)) ;
+}
+
 // Python supplies: semantics warmup iterations graph_count
 // (label graph_file)... query_prefixes...
 int main (int argc, char **argv)
 {
-    const char *profile_path = NULL, *jit_cache = NULL ;
+    size_t resume_at = 0 ;
+    const char *invocation_log = NULL ;
+    LAGraph_RpqPathLimits limits = {60000, 100000} ;
+    const char *profile_path = NULL, *jit_log_path = NULL, *jit_cache = NULL ;
     while (argc > 1 && (strcmp (argv[1], "--profile") == 0 ||
-                       strcmp (argv[1], "--jit-cache") == 0))
+                       strcmp (argv[1], "--jit-error-log") == 0 ||
+                       strcmp (argv[1], "--jit-cache") == 0 ||
+                       strcmp (argv[1], "--max-path-count") == 0 ||
+                       strcmp (argv[1], "--max-path-length") == 0 ||
+                       strcmp (argv[1], "--resume-at") == 0 ||
+                       strcmp (argv[1], "--invocation-log") == 0))
     {
         if (argc < 3 || argv[2][0] == '\0') return (EXIT_FAILURE) ;
         if (strcmp (argv[1], "--profile") == 0) profile_path = argv[2] ;
-        else jit_cache = argv[2] ;
+        else if (strcmp (argv[1], "--jit-error-log") == 0) jit_log_path = argv[2] ;
+        else if (strcmp (argv[1], "--jit-cache") == 0) jit_cache = argv[2] ;
+        else if (strcmp (argv[1], "--invocation-log") == 0) invocation_log = argv[2] ;
+        else
+        {
+            char *limit_end = NULL ;
+            errno = 0 ;
+            uintmax_t value = strtoumax (argv[2], &limit_end, 10) ;
+            if (errno || argv[2][0] == '-' || limit_end == argv[2] ||
+                *limit_end != '\0' || value > SIZE_MAX) return (EXIT_FAILURE) ;
+            if (strcmp (argv[1], "--max-path-count") == 0)
+            {
+                if (value == 0) return (EXIT_FAILURE) ;
+                limits.max_count = (size_t) value ;
+            }
+            else if (strcmp (argv[1], "--resume-at") == 0) resume_at = (size_t) value ;
+            else limits.max_length = (size_t) value ;
+        }
         argc -= 2 ; argv += 2 ;
     }
     if (argc < 8) return (EXIT_FAILURE) ;
@@ -308,10 +370,12 @@ int main (int argc, char **argv)
         return (EXIT_FAILURE) ;
     size_t first_query = 5 + 2 * n ;
     size_t query_count = argc - first_query ;
+    if ((uintmax_t) warmup + (uintmax_t) iterations > SIZE_MAX / query_count)
+        return (EXIT_FAILURE) ;
     char msg [LAGRAPH_MSG_LEN] = "" ;
     GraphLabel *graph = NULL ;
     bool failed = false ;
-    FILE *samples = NULL, *profile = NULL ;
+    FILE *samples = NULL, *invocations = NULL, *profile = NULL ;
     const char *samples_path = getenv ("RPQ_BENCH_VERIFY_SAMPLES") ;
     process_progress = getenv ("RPQ_BENCH_PROCESS") != NULL ;
     bool trace_queries = process_progress || getenv ("LAGRAPH_RPQ_TRACE") != NULL ;
@@ -323,6 +387,15 @@ int main (int argc, char **argv)
         return (EXIT_FAILURE) ;
     }
     progress ("initialization complete") ;
+    if (invocation_log != NULL)
+    {
+        invocations = fopen (invocation_log, "a") ;
+        if (invocations == NULL)
+        {
+            fprintf (stderr, "%s: %s\n", invocation_log, strerror (errno)) ;
+            info = GrB_INVALID_VALUE ; goto cleanup ;
+        }
+    }
     if (jit_cache != NULL)
     {
         info = GxB_Global_Option_set_CHAR (GxB_JIT_CACHE_PATH, jit_cache) ;
@@ -333,40 +406,34 @@ int main (int argc, char **argv)
         }
         progress ("JIT cache: %s", jit_cache) ;
     }
+    if (jit_log_path != NULL)
+    {
+        FILE *jit_file = fopen (jit_log_path, resume_at == 0 ? "w" : "a") ;
+        if (jit_file == NULL)
+        {
+            fprintf (stderr, "JIT log %s: %s\n", jit_log_path, strerror (errno)) ;
+            info = GrB_INVALID_VALUE ; goto cleanup ;
+        }
+        if (fclose (jit_file) != 0) { info = GrB_INVALID_VALUE ; goto cleanup ; }
+        info = GxB_Global_Option_set_CHAR (GxB_JIT_ERROR_LOG, jit_log_path) ;
+        if (info != GrB_SUCCESS) goto cleanup ;
+    }
     if (profile_path != NULL)
     {
-        profile = fopen (profile_path, "w") ;
+        // Recovery launches another process: retain the completed profile calls
+        // from previous attempts, just as results and invocation journals do.
+        profile = fopen (profile_path, resume_at == 0 ? "w" : "a") ;
         if (profile == NULL)
         {
             fprintf (stderr, "profile %s: %s\n", profile_path, strerror (errno)) ;
             info = GrB_INVALID_VALUE ; goto cleanup ;
         }
-        // Keep compiler diagnostics beside the algorithm profile. GraphBLAS
-        // otherwise discards compiler stderr when BURBLE is disabled.
-        const char *slash = strrchr (profile_path, '/') ;
-        size_t dir_len = slash == NULL ? 0 : (size_t) (slash - profile_path + 1) ;
-        const char *name = "jit-errors.log" ;
-        char *jit_log = malloc (dir_len + strlen (name) + 1) ;
-        if (jit_log == NULL) { info = GrB_OUT_OF_MEMORY ; goto cleanup ; }
-        memcpy (jit_log, profile_path, dir_len) ;
-        strcpy (jit_log + dir_len, name) ;
-        FILE *jit_file = fopen (jit_log, "w") ;
-        if (jit_file == NULL)
-        {
-            fprintf (stderr, "JIT log %s: %s\n", jit_log, strerror (errno)) ;
-            free (jit_log) ; info = GrB_INVALID_VALUE ; goto cleanup ;
-        }
-        if (fclose (jit_file) != 0)
-        { free (jit_log) ; info = GrB_INVALID_VALUE ; goto cleanup ; }
-        info = GxB_Global_Option_set_CHAR (GxB_JIT_ERROR_LOG, jit_log) ;
-        free (jit_log) ;
-        if (info != GrB_SUCCESS) goto cleanup ;
         info = LAGraph_2RpqPath_SetProfile (profile, NULL, 0, false, msg) ;
         if (info != GrB_SUCCESS) goto cleanup ;
     }
     if (samples_path != NULL)
     {
-        samples = fopen (samples_path, "w") ;
+        samples = fopen (samples_path, resume_at == 0 ? "w" : "a") ;
         if (samples == NULL)
         {
             fprintf (stderr, "%s: %s\n", samples_path, strerror (errno)) ;
@@ -399,6 +466,11 @@ int main (int argc, char **argv)
         {
             for (size_t q = 0 ; q < query_count ; q++)
             {
+                size_t invocation = ((phase == 0 ? 0 : (size_t) warmup) +
+                    (size_t) pass) * query_count + q ;
+                if (invocation < resume_at) continue ;
+                if (!invocation_record (invocations, "begin", invocation, 0))
+                { failed = true ; goto cleanup ; }
                 const char *prefix = argv[first_query + q] ;
                 const char *number = strrchr (prefix, '/') ;
                 number = number == NULL ? prefix : number + 1 ;
@@ -411,9 +483,12 @@ int main (int argc, char **argv)
                         phase == 0 ? "warmup" : "measured", pass + 1) ;
                     fflush (stderr) ;
                 }
-                info = LAGraph_2RpqPath_SetProfile (profile, number, (size_t) pass + 1, phase == 0, msg) ;
+                // The algorithm writes its internal counters and operation times;
+                // the driver supplies the stream and invocation identity only.
+                info = LAGraph_2RpqPath_SetProfile (profile, number,
+                    (size_t) pass + 1, phase == 0, msg) ;
                 if (info != GrB_SUCCESS) goto cleanup ;
-                int query_info = run_query (prefix, graph, (size_t) n, query,
+                int query_info = run_query (prefix, graph, (size_t) n, query, &limits,
                     &seconds, &count, msg) ;
                 if (query_info != GrB_SUCCESS)
                 {
@@ -421,9 +496,16 @@ int main (int argc, char **argv)
                         number, phase == 0 ? "warmup" : "measured",
                         pass + 1, query_info, msg) ;
                     failed = true ;
+                    if (!invocation_record (invocations, "end", invocation, query_info))
+                        goto cleanup ;
                     continue ;
                 }
-                if (phase == 0) continue ;
+                if (phase == 0)
+                {
+                    if (!invocation_record (invocations, "end", invocation, 0))
+                    { failed = true ; goto cleanup ; }
+                    continue ;
+                }
                 // Export observations only; Python performs optional verification.
                 // Publish each measured invocation before starting the next query.
                 // Output and flushing are outside the timed public API call.
@@ -442,13 +524,20 @@ int main (int argc, char **argv)
                     failed = true ;
                     goto cleanup ;
                 }
+                if (!invocation_record (invocations, "end", invocation, 0))
+                { failed = true ; goto cleanup ; }
             }
         }
     }
 cleanup:
     LAGraph_2RpqPath_SetProfile (NULL, NULL, 0, false, NULL) ;
     if (profile != NULL && fclose (profile) != 0)
-    { fprintf (stderr, "profile %s: %s\n", profile_path, strerror (errno)) ; failed = true ; }
+    {
+        fprintf (stderr, "profile %s: %s\n", profile_path, strerror (errno)) ;
+        failed = true ;
+    }
+    if (invocations != NULL && fclose (invocations) != 0) failed = true ;
+
     if (samples != NULL && fclose (samples) != 0)
     {
         fprintf (stderr, "%s: %s\n", samples_path, strerror (errno)) ;
