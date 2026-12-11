@@ -133,7 +133,7 @@ and progress output add overhead. The monitor's own memory is excluded.
 ## Optimized algorithm and JIT diagnostics
 
 The LAGraph gitlink pins the exact `svmk17/rpq-latest` version:
-AUTO multiplication, compact temporary blocks and masked P/frontier updates,
+AUTO multiplication, shared variable-size predecessor blocks and masked P/frontier updates,
 without algorithm profiling. GraphBLAS uses upstream commit
 `be04a0e42b4f074fac159ead9d5840880b2704cd` from
 [the upstream repository](https://github.com/DrTimothyAldenDavis/GraphBLAS/commit/be04a0e42b4f074fac159ead9d5840880b2704cd),
