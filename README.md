@@ -132,11 +132,11 @@ and progress output add overhead. The monitor's own memory is excluded.
 
 ## Optimized algorithm and JIT diagnostics
 
-LAGraph is pinned to `88365f8bb06b321c22a1b9d6fa2b148a8cc106fd`:
+The LAGraph gitlink pins the exact `svmk17/rpq-latest` version:
 AUTO multiplication, compact temporary blocks and masked P/frontier updates,
 without algorithm profiling. GraphBLAS uses upstream commit
-`17990085aee002c4e318462eafc71a2cad03ce70` from
-[`v10.5.x.branch`](https://github.com/DrTimothyAldenDavis/GraphBLAS/tree/v10.5.x.branch),
+`be04a0e42b4f074fac159ead9d5840880b2704cd` from
+[the upstream repository](https://github.com/DrTimothyAldenDavis/GraphBLAS/commit/be04a0e42b4f074fac159ead9d5840880b2704cd),
 including the indexed SAXPY and select JIT fixes.
 
 With `--output DIR`, JIT compiler diagnostics are saved to `DIR/jit-errors.log`.
@@ -148,7 +148,7 @@ Use `--jit-cache DIR` to place the GraphBLAS JIT cache on another filesystem:
 
 ```sh
 python3 scripts/rpq_paths_bench.py QUERIES MATRICES --semantics shortest \
-    --jit-cache /mnt/big-disk/graphblas-jit/GrB10.5.0 --output results/wiki-shortest
+    --jit-cache /mnt/big-disk/graphblas-jit --output results/wiki-shortest
 ```
 
 Python creates the directory and passes its absolute path to the C driver,
