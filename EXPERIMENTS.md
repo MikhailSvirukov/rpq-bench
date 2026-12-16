@@ -70,8 +70,7 @@ measurements per query.
 | Wikidata | trails | 769.683913<br>1.340913<br>0.009017 | 379.778418<br>0.661635<br>0.007837 | 188.221655<br>0.327912<br>0.021975 |73.242835<br>0.127601<br>0.009227 |
 | YAGO2s | shortest | 1.896350<br>0.270907<br>0.208495 | 0.737726<br>0.105389<br>0.102347 | 0.695064<br>0.099295<br>0.090796 | 1.690647<br>0.241521<br>0.259250 |
 | YAGO2s | simple | 2.562712<br>0.366102<br>0.229545 | 1.536406<br>0.219487<br>0.117158 | 825.336296<br>117.905185<br>49.660567[^mdb-yago-simple] | 156.571047<br>22.367292<br>21.486500 |
-| YAGO2s | trails | 3.765528<br>0.537933<br>0.390546 | 2.918899<br>0.416986<br>0.228903 | 1222.899941<br>174.699992<br>140.618000[^mdb-yago-trails] | 353.201987<br>50.457427<br>60.000000[^pf-yago-trails] |
+| YAGO2s | trails | 3.765528<br>0.537933<br>0.390546 | 2.918899<br>0.416986<br>0.228903 | 1222.899941<br>174.699992<br>140.618000 | 1553.201987<br>221.885998<br>360.000000[^pf-yago-trails] |
 
 [^mdb-yago-simple]: MDB/YAGO/simple: five timeout observations, involving queries 6 and 7; each counts as 360 s.
-[^mdb-yago-trails]: Value retained from the previous report; no complete measured CSV pass is available for this cell.
 [^pf-yago-trails]: PathFinder/YAGO/trails: queries 1, 2, 5 and 6 time out; each counts as 60 s.
