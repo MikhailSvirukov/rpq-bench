@@ -89,12 +89,3 @@ not ALL SIMPLE. A ready MQL statement must not be wrapped a second time.
 Both output formats use exactly the same identifier transformation as the graph
 exporter. Source lists can retain full IRIs; known namespaces are removed during
 preparation. Ready graph/query identifiers never contain full URI prefixes.
-
-## Small checks
-
-```bash
-python3 -m unittest discover -s data-preparation/lagraph/tests -v
-python3 -m unittest discover -s data-preparation/competitors/tests -v
-```
-
-These checks use small temporary files, not full datasets or database servers.

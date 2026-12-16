@@ -11,11 +11,6 @@ Each branch pins its matching LAGraph commit and the same upstream GraphBLAS
 commit, `be04a0e42b4f074fac159ead9d5840880b2704cd`. Use the committed submodule
 versions for reproducible runs; `.gitmodules` branch names are tracking hints.
 
-## Experiments
-
-[Setup and results](EXPERIMENTS.md).
-Pseudocode: [eager accumulation](https://github.com/MikhailSvirukov/LAGraph/pull/2#pseudocode)
-and [lazy matrix addition](https://github.com/MikhailSvirukov/LAGraph/pull/3#pseudocode).
 
 ## Build
 
@@ -138,8 +133,6 @@ acyclic, trails and shortest semantics.
 PathFinder launcher triples are supplied separately without a semantic or limit.
 
 See [the exporter and query guide](data-preparation/competitors/README.md).
-Normal identifiers are short names such as `Q111`, `P31`, `Argentina`, and
-`livesIn`; URI properties and opaque full-URI hex types are not emitted.
 
 ## Internal profiling and readable reports
 
@@ -164,16 +157,8 @@ every observed metric in long form. Current matrix-list counters are included
 alongside legacy fields, which remain blank when unrecorded.
 
 See [the report guide](docs/profiling/README.md) and
-[column definitions](docs/profiling/COLUMNS.md). Original instructions from the
-15.11.26 reports are preserved under `docs/profiling/reference-15.11.26/`.
+[column definitions](docs/profiling/COLUMNS.md). 
 
-Report times are milliseconds; sizes labelled MiB use 1,048,576 bytes. Missing
-measurements remain blank. Final reconstruction counters are cumulative and
-are never summed across samples. Malformed/truncated records are reported in
-`warnings.txt`. A single dump cannot establish missing scheduled queries or
-external RSS/benchmark results, so those historical supplemental tables are not
-invented. Profiling adds synchronization, scanning, clocks and I/O inside the
-measured call. Compare performance using the matching `main` branch.
 
 The lower-level aggregator remains available in the LAGraph submodule:
 
