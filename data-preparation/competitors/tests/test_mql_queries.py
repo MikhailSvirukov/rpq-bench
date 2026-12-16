@@ -15,7 +15,7 @@ spec.loader.exec_module(queries)
 
 
 class MqlQueriesTest(unittest.TestCase):
-    def test_readable_labels_preserve_modes_inverses_and_bounded_paths(self):
+    def test_readable_labels_preserve_modes_inverses_and_triples(self):
         query = queries.parse_query('3', '<Q111> <P31>/(^<P279>|<P131>)* ?target')
         for semantic, mode in [('simple','ALL ACYCLIC'), ('trails','ALL TRAILS'),
                                ('shortest','ALL SHORTEST WALKS')]:
@@ -25,8 +25,10 @@ class MqlQueriesTest(unittest.TestCase):
             self.assertTrue(text.startswith('MATCH (Q111)=['))
             self.assertTrue(text.endswith('RETURN ?path'))
             self.assertNotIn(':R', text)
-        query.update(bounds=(1,30), bounded_label='friend')
-        self.assertIn(':friend{1,30}', queries.mql(query, 'trails'))
+        triple=queries.pathfinder_triple(query)
+        self.assertEqual(triple,'<Q111> (<P31>/((^<P279>|<P131>))*) ?target')
+        self.assertNotIn('MATCH',triple)
+        self.assertNotIn('LIMIT',triple)
 
     def test_export_and_query_types_match_and_validation_reads_them(self):
         with tempfile.TemporaryDirectory() as d:
@@ -40,20 +42,20 @@ class MqlQueriesTest(unittest.TestCase):
             (source/'format.json').write_text(json.dumps(dict(
                 entity_uri_prefix='http://www.wikidata.org/entity/',
                 predicate_uri_prefix='http://www.wikidata.org/prop/direct/')))
-            for engine in ('millenniumdb', 'pathfinder'):
-                dest = root/engine
-                proc = subprocess.run([sys.executable, str(TOOLS/f'lagraph_to_{engine}.py'),
-                                       str(source), str(dest), '--validate'], capture_output=True, text=True)
-                self.assertEqual(proc.returncode, 0, proc.stderr)
-                report = json.loads((dest/'conversion.json').read_text())
-                self.assertEqual(report['validation']['vertices'], 3)
-                self.assertEqual(report['validation']['edges'], 3)
-                self.assertEqual([report['labels'][str(i)]['type'] for i in [1,2]], ['P31','P279'])
-                lines = (dest/'graph.qm').read_text().splitlines()
-                self.assertEqual(lines[-3:], ['Q111->Q222 :P31', 'Q222->Q111 :P31', 'Q111->Q111 :P279'])
-                self.assertIn('Q999 :Vertex id:3 iri:"Q999"', lines)
-            self.assertEqual((root/'millenniumdb/graph.qm').read_bytes(),
-                             (root/'pathfinder/graph.qm').read_bytes())
+            dest = root/'quad'
+            proc = subprocess.run([sys.executable, str(TOOLS/'lagraph_to_millenniumdb.py'),
+                                   str(source), str(dest), '--validate'], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            report = json.loads((dest/'conversion.json').read_text())
+            self.assertEqual(report['validation']['vertices'], 3)
+            self.assertEqual(report['validation']['edges'], 3)
+            self.assertEqual([report['labels'][str(i)]['type'] for i in [1,2]], ['P31','P279'])
+            lines = (dest/'graph.qm').read_text().splitlines()
+            self.assertEqual(lines[:3], ['Q111 :Vertex', 'Q222 :Vertex', 'Q999 :Vertex'])
+            self.assertEqual(lines[-3:], ['Q111->Q222 :P31', 'Q222->Q111 :P31', 'Q111->Q111 :P279'])
+            self.assertNotIn('iri:', '\n'.join(lines))
+            self.assertNotIn('id:', '\n'.join(lines))
+            self.assertEqual(report['compatible_with'], ['millenniumdb', 'pathfinder'])
             query = queries.parse_query('1', '<Q111> <P31>/^<P279> ?target')
             self.assertIn('(:P31/^:P279)', queries.mql(query, 'trails'))
 

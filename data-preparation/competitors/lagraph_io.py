@@ -3,12 +3,10 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from contextlib import ExitStack
-import csv
 import json
 import mmap
 from pathlib import Path
 import re
-import shlex
 import struct
 import tempfile
 
@@ -35,17 +33,6 @@ def short_name(term, prefix=''):
         raise ValueError(f'unsupported or empty local name: {term!r}; '
                          'supply the input namespace with --vertex-prefix or --label-prefix')
     return term
-
-
-def relation_type(value):
-    # Encode bytes only when the local name is not a legal relationship type.
-    return 'R' + value.encode('utf-8').hex()
-
-
-def readable_relation_type(value):
-    """A shared namespace-free relationship name; export rejects collisions."""
-    value = short_name(value)
-    return value if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', value) else relation_type(value)
 
 
 def quad_name(value):
@@ -171,48 +158,25 @@ class UniqueIDs:
             raise ValueError(f'expected {self.n} vertex IDs, got {self.count}')
 
 
-def validate_output(folder, engine, n, label_info, files=None, names=None):
-    """Re-read converted files, counting vertices and edges for every label."""
+def validate_output(folder, n, label_info, files, names, vertices_path, prefix):
+    """Re-read every exported node and edge against the original maps/matrices."""
     vertices = UniqueIDs(n)
     counts = Counter()
-    if engine == 'falkordb':
-        with (folder / 'Vertex.csv').open(newline='') as f:
-            reader = csv.reader(f)
-            if next(reader) != ['id:ID', 'iri:STRING']:
-                raise ValueError('unexpected node CSV schema')
-            for row in reader:
-                if len(row) != 2:
-                    raise ValueError('malformed node CSV row')
-                vertices.add(int(row[0]))
-        for ident in label_info:
-            with (folder / f'E{ident}.csv').open(newline='') as f:
-                reader = csv.reader(f)
-                if next(reader) != [':START_ID', ':END_ID']:
-                    raise ValueError('unexpected relationship CSV schema')
-                for row in reader:
-                    if len(row) != 2 or not all(1 <= int(x) <= n for x in row):
-                        raise ValueError('malformed relationship CSV row')
-                    counts[ident] += 1
-    else:
-        node = re.compile(r'([A-Za-z][A-Za-z0-9_]*) :Vertex id:([1-9][0-9]*) iri:(".*")\Z')
-        with (folder / 'graph.qm').open() as f:
-            for _ in range(n):
-                match = node.fullmatch(f.readline().rstrip('\n'))
-                if not match:
-                    raise ValueError('malformed Quad Model vertex record')
-                ident, value = int(match[2]), json.loads(match[3])
-                vertices.add(ident)
-                if not isinstance(value, str) or match[1] != quad_name(value) or match[1] != names[ident]:
-                    raise ValueError('vertex name does not match the source vertex map')
-            for ident, item in sorted(label_info.items()):
-                for a, b in entries(files[ident], n, item['edges']):
-                    expected = f'{names[a]}->{names[b]} :{item["type"]}\n'
-                    if f.readline() != expected:
-                        raise ValueError(f'label {ident}: exported edge differs from the source matrix')
-                    counts[ident] += 1
-            if f.read(1):
-                raise ValueError('unexpected records after the last Quad Model edge')
-    vertices.finish()
+    with (folder / 'graph.qm').open() as stream:
+        for ident, term in mapping(vertices_path):
+            vertices.add(ident)
+            name = quad_name(short_name(term, prefix))
+            if names[ident] != name or stream.readline() != f'{name} :Vertex\n':
+                raise ValueError('vertex name does not match the source vertex map')
+        vertices.finish()
+        for ident, item in sorted(label_info.items()):
+            for a, b in entries(files[ident], n, item['edges']):
+                expected = f'{names[a]}->{names[b]} :{item["type"]}\n'
+                if stream.readline() != expected:
+                    raise ValueError(f'label {ident}: exported edge differs from the source matrix')
+                counts[ident] += 1
+        if stream.read(1):
+            raise ValueError('unexpected records after the last Quad Model edge')
     for ident, item in label_info.items():
         if counts[ident] != item['edges']:
             raise ValueError(f'label {ident}: expected {item["edges"]}, wrote {counts[ident]}')
@@ -220,11 +184,12 @@ def validate_output(folder, engine, n, label_info, files=None, names=None):
                 label_counts={str(k): counts[k] for k in label_info})
 
 
-def run(engine):
-    ap = argparse.ArgumentParser(description=f'Export a prepared LAGraph dataset for {engine}; never import into a database.')
+def run():
+    ap = argparse.ArgumentParser(description=
+        'Export LAGraph matrices to one named-node Quad Model graph for MillenniumDB and PathFinder; never import into a database.')
     ap.add_argument('input', type=Path, help='dataset directory; map paths are read from format.json when supplied')
     ap.add_argument('output', type=Path, help='new directory, never overwritten')
-    ap.add_argument('--validate', action='store_true', help='re-read output and compare all vertex/edge counts with input, per label')
+    ap.add_argument('--validate', action='store_true', help='re-read output and compare all nodes and edges with the source')
     ap.add_argument('--vertex-prefix', help='input vertex namespace to remove; otherwise read format.json (never prepend)')
     ap.add_argument('--label-prefix', help='input edge namespace to remove; otherwise read format.json (never prepend)')
     args = ap.parse_args()
@@ -239,12 +204,12 @@ def run(engine):
     ep = args.label_prefix if args.label_prefix is not None else metadata.get('predicate_uri_prefix', '')
     label_info, types = {}, set()
     for ident, term in mapping(edges_path):
-        expanded = short_name(term, ep)
-        typename = readable_relation_type(expanded) if engine == 'falkordb' else quad_name(expanded)
+        name = short_name(term, ep)
+        typename = quad_name(name)
         if ident in label_info or typename in types:
             raise ValueError('edge map IDs and exported relationship types must be unique')
         types.add(typename)
-        label_info[ident] = dict(iri=expanded, type=typename)
+        label_info[ident] = dict(name=name, type=typename)
     if not label_info:
         raise ValueError('empty edge map')
     files = {}
@@ -271,57 +236,33 @@ def run(engine):
     with tempfile.TemporaryDirectory(prefix=f'.{output.name}-', dir=output.parent) as temporary, ExitStack() as cleanup:
         folder = Path(temporary)
         bitmap = UniqueIDs(n)
-        names = None
-        if engine == 'falkordb':
-            with (folder / 'Vertex.csv').open('w', newline='') as f:
-                writer = csv.writer(f, lineterminator='\n')
-                writer.writerow(['id:ID', 'iri:STRING'])
-                for ident, term in mapping(vertices_path):
-                    bitmap.add(ident)
-                    writer.writerow([ident, short_name(term, vp)])
-        else:
-            names = QuadVertexNames(folder, n)
-            cleanup.callback(names.close)
-            with (folder / 'graph.qm').open('w') as f:
-                for ident, term in mapping(vertices_path):
-                    bitmap.add(ident)
-                    value = short_name(term, vp)
-                    name = quad_name(value)
-                    names.add(ident, name)
-                    f.write(f'{name} :Vertex id:{ident} iri:{json.dumps(value, ensure_ascii=False)}\n')
-            names.seal()
+        names = QuadVertexNames(folder, n)
+        cleanup.callback(names.close)
+        with (folder / 'graph.qm').open('w') as stream:
+            for ident, term in mapping(vertices_path):
+                bitmap.add(ident)
+                name = quad_name(short_name(term, vp))
+                names.add(ident, name)
+                stream.write(f'{name} :Vertex\n')
+        names.seal()
         bitmap.finish()
         del bitmap
         for ident, path in sorted(files.items()):
             item = label_info[ident]
-            if engine == 'falkordb':
-                with (folder / f'E{ident}.csv').open('w', newline='') as f:
-                    writer = csv.writer(f, lineterminator='\n')
-                    writer.writerow([':START_ID', ':END_ID'])
-                    writer.writerows(entries(path, n, item['edges']))
-            else:
-                with (folder / 'graph.qm').open('a') as f:
-                    for a, b in entries(path, n, item['edges']):
-                        f.write(f'{names[a]}->{names[b]} :{item["type"]}\n')
+            with (folder / 'graph.qm').open('a') as stream:
+                for a, b in entries(path, n, item['edges']):
+                    stream.write(f'{names[a]}->{names[b]} :{item["type"]}\n')
             print(f'label {ident}: {item["edges"]:,} edges', flush=True)
-        report = dict(engine=engine, input=str(source), vertices=n,
+        report = dict(engine='millenniumdb', compatible_with=['millenniumdb', 'pathfinder'],
+                      input=str(source), vertices=n,
                       edges=sum(item['edges'] for item in label_info.values()),
-                      vertex_prefix='', label_prefix='',
-                      naming='local-name-v1' if engine == 'falkordb' else 'quad-local-names-v2',
-                      labels=label_info)
+                      naming='quad-local-names-v3', labels=label_info)
         if args.validate:
-            report['validation'] = validate_output(folder, engine, n, label_info, files, names)
-        if engine == 'falkordb':
-            command = ['falkordb-bulk-insert', 'GRAPH_NAME', '--enforce-schema', '--id-type', 'INTEGER',
-                       '--nodes', 'Vertex.csv', '--index', 'Vertex:id', '--index', 'Vertex:iri']
-            for ident, item in sorted(label_info.items()):
-                if item['edges']:
-                    command += ['--relations-with-type', item['type'], f'E{ident}.csv']
-            recipe = 'Run from this directory with the official bulk loader:\n' + shlex.join(command) + '\n'
-        elif engine == 'millenniumdb':
-            recipe = 'MillenniumDB v1.0.0:\nmdb import graph.qm /path/to/NEW_DATABASE\n'
-        else:
-            recipe = 'PathFinder BFFV/PathFinder main:\npf-import graph.qm /path/to/NEW_DATABASE -m quad\n'
+            report['validation'] = validate_output(folder, n, label_info, files, names, vertices_path, vp)
+        recipe = ('The same graph.qm is accepted by both importers. Run ONE command:\n'
+                  'MillenniumDB:\nmdb import graph.qm /path/to/NEW_MDB_DATABASE\n\n'
+                  'PathFinder:\npf-import graph.qm /path/to/NEW_PF_DATABASE -m quad\n'
+                  'Each engine creates its own binary database; share the text export only.\n')
         (folder / 'IMPORT.txt').write_text(recipe)
         (folder / 'conversion.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
         folder.rename(output)

@@ -1,0 +1,7 @@
+1,?source (((<isMarriedTo>/<livesIn>)/(<isLocatedIn>)+)/(<dealsWith>)+) <Argentina>
+2,?source (((<hasChild>/<livesIn>)/(<isLocatedIn>)+)/(<dealsWith>)+) <Japan>
+3,?source (((<influences>/<livesIn>)/(<isLocatedIn>)+)/(<dealsWith>)+) <Sweden>
+4,?source ((<livesIn>/(<isLocatedIn>)+)/(<dealsWith>)+) <United_States>
+5,?source (((<hasSuccessor>/<livesIn>)/(<isLocatedIn>)+)/(<dealsWith>)+) <India>
+6,?source (((<hasPredecessor>/<livesIn>)/(<isLocatedIn>)+)/(<dealsWith>)+) <Germany>
+7,?source (((<hasAcademicAdvisor>/<livesIn>)/(<isLocatedIn>)+)/(<dealsWith>)+) <Netherlands>
