@@ -73,4 +73,4 @@ measurements per query.
 | YAGO2s | trails | 3.765528<br>0.537933<br>0.390546 | 2.918899<br>0.416986<br>0.228903 | 1222.899941<br>174.699992<br>140.618000 | 1553.201987<br>221.885998<br>360.000000[^pf-yago-trails] |
 
 [^mdb-yago-simple]: MDB/YAGO/simple: five timeout observations, involving queries 6 and 7; each counts as 360 s.
-[^pf-yago-trails]: PathFinder/YAGO/trails: queries 1, 2, 5 and 6 time out; each counts as 60 s.
+[^pf-yago-trails]: PathFinder/YAGO/trails: queries 1, 2, 5 and 6 time out; each counts as 360 s.
