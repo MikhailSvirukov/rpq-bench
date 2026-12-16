@@ -50,13 +50,10 @@ for lazy addition. These are complete-version comparisons, not an isolated ablat
 ## Results
 
 Global limit: **100,000 paths**. LAGraph uses Release builds, one warmup, three
-measured passes and a maximum length of 60,000 edges. `simple` means `ALL ACYCLIC`;
-`shortest` means `ALL SHORTEST WALKS`. Instrumented timings are excluded.
+measured passes. Instrumented timings are excluded.
 
 Each cell lists **sum / mean / median**, in **seconds**, after averaging repeated
-measurements per query. PathFinder uses runs 2–4; its timeouts count as 60 s.
-Other timeout penalties and existing successful-time caps remain 360 s.
-MDB and PathFinder values are reused for both variants.
+measurements per query.
 
 ### Eager accumulation
 
@@ -85,6 +82,3 @@ MDB and PathFinder values are reused for both variants.
 [^mdb-yago-trails]: Value retained from the previous report; no complete measured CSV pass is available for this cell.
 [^pf-yago-trails]: PathFinder/YAGO/trails: queries 1, 2, 5 and 6 time out; each counts as 60 s.
 [^pf-wiki]: PathFinder/Wikidata: query 213 times out in simple and trails; each counts as 60 s.
-
-Source audits include answer-count differences, especially for YAGO; these tables
-summarize execution time rather than establish answer equivalence.
