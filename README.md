@@ -1,8 +1,6 @@
 # RPQ path benchmarks
 
 Benchmarks for LAGraph's matrix-based regular path enumeration algorithm.
-The algorithm first retains immutable candidate matrices `C_i` and a Boolean
-`Seen` matrix, then reconstructs paths from their predecessor records.
 
 | Branch | Algorithm | Intended use |
 |---|---|---|
@@ -66,11 +64,9 @@ files. `<label>.txt` holds the automaton's Boolean Matrix Market transitions;
 a negative label denotes inverse traversal. `raw.txt` is an optional readable
 copy of the query. These automaton matrices are separate from graph matrices.
 
-Only queries with exactly one fixed endpoint are run. Any-any and constant-constant
-queries are skipped before starting the driver. Source and label IDs must match
+Only queries with exactly one fixed endpoint are run. Source and label IDs must match
 the maps of the supplied graph. Graph input accepts a matrix directory, individual
-numeric `.txt`/`.mtx`/`.mat` files, or `label=/path/to/matrix` arguments. Relations
-explicitly declared empty in `format.json` need no physical matrix file.
+numeric `.txt`/`.mtx`/`.mat` files, or `label=/path/to/matrix` arguments.
 
 ## Run
 
@@ -90,7 +86,7 @@ is applied before the final shortest-result filtering.
 The graph is loaded once for a normal batch. Required transposes are built
 explicitly and cached. For a single-destination query, the driver reverses
 the graph/automaton directions and swaps initial/accepting states so the
-algorithm receives a prepared single-source problem. Both products use AUTO.
+algorithm receives a prepared single-source problem.
 
 The timer surrounds the public algorithm call, including its workspace and
 reconstruction. File reading, preparation of transposes, and freeing returned
