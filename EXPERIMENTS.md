@@ -50,9 +50,11 @@ Prepared graph counts / checksums:    [TODO]
   Maintained branches: [main](https://github.com/MikhailSvirukov/LAGraph/tree/main)
   and [profile](https://github.com/MikhailSvirukov/LAGraph/tree/profile).
 
-GraphBLAS versions are [17990085](https://github.com/DrTimothyAldenDavis/GraphBLAS/commit/17990085aee002c4e318462eafc71a2cad03ce70)
-for eager accumulation and [be04a0e4](https://github.com/DrTimothyAldenDavis/GraphBLAS/commit/be04a0e42b4f074fac159ead9d5840880b2704cd)
-for lazy addition, so the results compare complete implementation versions.
+Both current benchmark branches pin upstream GraphBLAS
+[be04a0e4](https://github.com/DrTimothyAldenDavis/GraphBLAS/commit/be04a0e42b4f074fac159ead9d5840880b2704cd),
+including fixes [#479](https://github.com/DrTimothyAldenDavis/GraphBLAS/issues/479)
+and [#480](https://github.com/DrTimothyAldenDavis/GraphBLAS/issues/480).
+The historical eager measurements used `17990085`; their recorded timings remain unchanged.
 
 ## Results
 
