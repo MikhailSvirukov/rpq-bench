@@ -13,6 +13,12 @@ Each branch pins its matching LAGraph commit and the same upstream GraphBLAS
 commit, `be04a0e42b4f074fac159ead9d5840880b2704cd`. Use the committed submodule
 versions for reproducible runs; `.gitmodules` branch names are tracking hints.
 
+## Experiment results
+
+[EXPERIMENTS.md](EXPERIMENTS.md) records dataset/workload sources, machine
+specification placeholders, exact implementation versions, aggregation rules,
+and the comparisons without and with lazy matrix addition.
+
 ## Build
 
 Requirements: Git, CMake 3.23+, a C11 compiler and Python 3.10+ for preparation tools.
