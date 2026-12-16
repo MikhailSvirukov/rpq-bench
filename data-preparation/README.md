@@ -1,104 +1,100 @@
-# Dataset preparation tools
+# Dataset preparation
 
-This directory contains all graph converters and query preparation for
-**Wikidata, YAGO2s and Pokec**, together with exports for the comparison engines.
-Run commands from the `rpq-benchmark` root with Python 3.10+; no database server
-or engine executable is needed to prepare the files.
+Python scripts for Wikidata and YAGO2s, using Python 3.10+ and the standard
+library. Run commands from the `rpq-benchmark` root. Preparation writes files;
+it does not start database servers or import a database.
 
 ```text
 data-preparation/
   lagraph/
-    convert_wikidata.py       # original N-Triples -> LAGraph
-    convert_yago.py           # original simple Turtle / N-Triples -> LAGraph
-    convert_pokec.py          # original SNAP relationships + profiles -> LAGraph
-    prepare_queries.py       # Wiki/YAGO path triples + graph maps -> automata
-    prepare_pokec_queries.py  # 330 bounded PathFinder queries + maps -> automata
+    convert_wikidata.py       # original N-Triples -> matrices and maps
+    convert_yago.py           # Full/Simple Turtle or N-Triples -> matrices and maps
+    prepare_queries.py       # path triples + maps -> LAGraph query automata
+    graph_store.py
     README.md
     tests/
   competitors/
-    lagraph_to_millenniumdb.py
-    lagraph_to_pathfinder.py
-    lagraph_to_falkordb.py
-    prepare_queries.py
-    sources/                 # original/normalized query inputs and provenance
+    lagraph_to_millenniumdb.py  # one graph.qm for MDB and PathFinder
+    lagraph_io.py               # shared identifiers and matrix reading
+    prepare_queries.py         # common MQL plus PathFinder launcher triples
+    sources/                   # Wikidata and YAGO workload inputs
     queries/
-      millenniumdb/          # Wiki/YAGO/Pokec, three semantics each
-      pathfinder/            # Wiki/YAGO/Pokec, three semantics each
-      falkordb/              # Wiki/YAGO/Pokec, trails only
+      mql-limit-100000/         # both datasets, three semantics
+      mql-limit-1000000/        # the same queries with a larger global limit
+      pathfinder-triples/      # one semantics-free file per dataset
+      manifest.tsv
     README.md
+    tests/
 ```
 
-## Graphs
+## Graph preparation
 
-| Dataset | Raw input | Script |
+| Dataset | Raw input | Converter |
 |---|---|---|
 | Wikidata | Truthy direct-property N-Triples, optionally compressed | `lagraph/convert_wikidata.py` |
-| YAGO2s | Simple Turtle export, or N-Triples | `lagraph/convert_yago.py` |
-| Pokec | Directed SNAP relationships plus profiles/node catalogue | `lagraph/convert_pokec.py` |
+| YAGO2s | Full/Simple Turtle or N-Triples; Full Turtle for all seven queries | `lagraph/convert_yago.py` |
 
-The converters preserve isolated vertices, loops and genuine reciprocal edges,
-and remove exact duplicate triples. Wiki/YAGO selection filters run before
-shortening names; explicit reverse predicates and schema predicates containing
-`#` are removed. Pokec has one relation and no RDF predicate fields. The scripts
-write one-based LAGraph matrices and maps. Wikidata supports checkpoint restart.
-See [lagraph/README.md](lagraph/README.md) for the exact rules and resource use.
+Raw converters preserve isolated vertices, self-loops and genuine reciprocal
+edges. They remove exact duplicate triples, schema predicates containing `#`,
+explicit inverse predicates and endpoints outside the selected namespace.
+Filtering takes place before names are shortened. The output has one-based
+Boolean matrices, `vertices.txt`, `edges.txt`, `format.json` and reports.
+See [lagraph/README.md](lagraph/README.md) for detailed rules and commands.
 
-The three `lagraph_to_*.py` exporters consume the same prepared LAGraph format
-for **all three datasets**. `--validate` re-reads the generated data and checks
-vertex and relationship counts. They produce files and import instructions;
-they do not run an import. See [competitors/README.md](competitors/README.md).
+The prepared matrices/maps are the common graph source for LAGraph and MDB.
+No raw-dump conversion is needed merely to produce an MDB export:
 
-## Queries
+```bash
+python3 data-preparation/competitors/lagraph_to_millenniumdb.py \
+  /data/wikidata-lagraph /data/wikidata-quad --validate
+```
 
-| Dataset | Queries per semantic | Source |
-|---|---:|---|
-| Wiki | 576 | Convertible MillenniumDB category-II queries |
-| YAGO2s | 7 | Original la-rpq YAGO2s workload |
-| Pokec | 330 | BFFV/PathFinder: 11 starting vertices x 30 upper length bounds |
+The result is one `graph.qm`, accepted by both MillenniumDB and PathFinder.
+Vertices and types use short names such as `Q111`, `P31`, `Argentina`, and
+`livesIn`. No URI or dense numeric-ID properties are written to the graph.
+Each engine imports the same text graph into its own database directory.
+See [competitors/README.md](competitors/README.md) for import examples.
 
-MillenniumDB 1.0.0 and PathFinder have separate files for `ALL ACYCLIC`,
-`ALL TRAILS`, and `ALL SHORTEST WALKS`. FalkorDB has trails files. There are
-**21 native query files**, each with one semantic and `LIMIT 100000` per query.
-Numbered lines use `original_id,query`; split at the first comma.
-All three engines use readable relationship types: Wikidata `P31`, YAGO
-`livesIn`, and Pokec `friend`. The exporters write these same names into the
-graphs. Endpoint properties also use local names (`Q111`, `Argentina`, or
-Pokec's original number), without URI prefixes. Graphs previously imported
-with full URI properties or hexadecimal types require a matching export/import.
+## Query preparation
 
-Regenerate all native statements:
+The bundled source lists contain 576 Wikidata and seven YAGO queries.
+Original query numbers and workloads are preserved. For LAGraph, compile
+these path triples using the actual graph maps:
+
+```bash
+python3 data-preparation/lagraph/prepare_queries.py \
+  data-preparation/competitors/sources/yago.tsv \
+  --vertices /data/yago-lagraph/vertices.txt \
+  --edges /data/yago-lagraph/edges.txt \
+  --output /data/yago-lagraph-queries
+```
+
+Generate all common MQL files and PathFinder launcher triples in a new directory:
 
 ```bash
 python3 data-preparation/competitors/prepare_queries.py \
-  --output /data/native-queries --limit 100000
+  --output /data/native-queries --limits 100000 1000000
 ```
 
-For our algorithm, Wiki/YAGO inputs are compiled with
-`data-preparation/lagraph/prepare_queries.py --vertices ... --edges ... --output ...`.
-Pokec uses its dedicated adapter, which preserves the original source and
-inclusive length range and looks up the actual dense graph IDs:
+MQL files contain `query_id,MATCH ... RETURN ?path LIMIT ...`. They work for
+both engines and are separated by semantic: `ALL ACYCLIC`, `ALL TRAILS`,
+`ALL SHORTEST WALKS`. Strip the numeric ID and first comma before sending a
+statement to a server. The limit applies to the whole query.
 
-```bash
-python3 data-preparation/lagraph/prepare_pokec_queries.py \
-  --vertices /data/pokec-lagraph/vertices.txt \
-  --edges /data/pokec-lagraph/edges.txt \
-  --output /data/pokec-queries
-```
+PathFinder triples contain `query_id,source expression destination`, without
+MATCH, RETURN, a semantic or a limit. Use them with a launcher that adds the
+MQL wrapper. For our `simple` semantics the launcher must select **ALL ACYCLIC**,
+not ALL SIMPLE. A ready MQL statement must not be wrapped a second time.
 
-The original PathFinder label `Knows` is mapped to the raw converter's default
-`friend` label. If a different label was chosen during graph conversion, pass
-`--label` to the LAGraph adapter and `--pokec-label` to native query generation.
-Original Pokec vertex numbers are retained as source identities, even when the
-graph's dense vertex IDs differ. Paths must have length 1 through n, n=1..30;
-unbounded `+` or `*` would describe a different workload.
+Both output formats use exactly the same identifier transformation as the graph
+exporter. Source lists can retain full IRIs; known namespaces are removed during
+preparation. Ready graph/query identifiers never contain full URI prefixes.
 
-## Checks
+## Small checks
 
 ```bash
 python3 -m unittest discover -s data-preparation/lagraph/tests -v
 python3 -m unittest discover -s data-preparation/competitors/tests -v
 ```
 
-Checks use tiny graphs and query automata, including all 330 Pokec source/bound
-combinations. They neither convert the full datasets nor execute a database.
-Existing prepared datasets remain outside this code directory.
+These checks use small temporary files, not full datasets or database servers.

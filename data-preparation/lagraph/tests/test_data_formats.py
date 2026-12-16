@@ -2,7 +2,6 @@
 from argparse import Namespace
 import bz2
 import contextlib
-import gzip
 import io
 import json
 from pathlib import Path
@@ -13,7 +12,6 @@ import unittest
 
 DATA = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(DATA))
-import convert_pokec as pokec
 import convert_yago as yago
 import prepare_queries as queries
 
@@ -55,31 +53,8 @@ class FormatsTest(unittest.TestCase):
         return Namespace(source=self.root/'input',output=self.root/name,work_dir=None,
                          batch_size=1,cache_mb=1,**kwargs)
 
-    def run_pokec(self,name='pokec',profiles=True):
-        args=self.args(name,nodes=self.root/'nodes' if profiles else None,
-                       num_vertices=None if profiles else 5,id_base=1,label='friend')
-        args.source.write_bytes(gzip.compress(b'# directed relationships\n1 2\n2 1\n1 1\n1 2\n'))
-        (self.root/'nodes').write_text('1\tprofile\n2\tprofile\n10\tisolated profile\n')
-        with contextlib.redirect_stderr(io.StringIO()):
-            return pokec.convert(args)
 
-    def test_pokec_exact_duplicates_isolates_loops_and_reciprocal_edges(self):
-        report=self.run_pokec()
-        vertices,labels,triples=graph(self.root/'pokec')
-        self.assertEqual(vertices,{'1':1,'2':2,'10':3})
-        self.assertEqual(labels,{'friend':1})
-        self.assertEqual(triples,{('1','friend','2'),('2','friend','1'),('1','friend','1')})
-        self.assertEqual((report['duplicates_removed'],report['isolated_vertices'],report['self_loops']),(1,1,1))
 
-    def test_pokec_explicit_domain_and_unknown_profile_id(self):
-        report=self.run_pokec(profiles=False)
-        self.assertEqual(report['vertices'],5)
-        self.assertEqual(report['isolated_vertices'],3)
-        args=self.args('bad',nodes=self.root/'nodes',num_vertices=None,id_base=1,label='friend')
-        args.source.write_text('1 99\n')
-        with self.assertRaisesRegex(ValueError,'absent from the node catalogue'):
-            pokec.convert(args)
-        self.assertFalse(args.output.exists())
 
     def yago_fixture(self):
         return '''@base <http://yago-knowledge.org/resource/> .
@@ -124,7 +99,7 @@ _:blank <knows> <BlankObject> .
     def test_yago_rejects_malformed_or_multiline_turtle(self):
         args=self.args('bad-yago')
         args.source.write_text('<Alice> <knows> <Bob> ;\n')
-        with self.assertRaisesRegex(ValueError,'complete simple-Turtle'):
+        with self.assertRaisesRegex(ValueError,'complete YAGO Turtle/N-Triples'):
             yago.convert(args)
         self.assertFalse(args.output.exists())
 
@@ -151,50 +126,56 @@ _:blank <knows> <BlankObject> .
         tree=queries.PathParser('^(<knows>/<likes>)').parse()
         self.assertEqual(tree,('/',('label',('likes',True)),('label',('knows',True))))
 
-    def test_competitor_exporters_validate_identical_topology_and_bad_count(self):
-        self.run_pokec()
-        scripts=DATA.parent/'competitors'
-        for engine in ('millenniumdb','pathfinder','falkordb'):
-            dest=self.root/engine
-            result=subprocess.run([sys.executable,str(scripts/f'lagraph_to_{engine}.py'),
-                str(self.root/'pokec'),str(dest),'--validate'],capture_output=True,text=True)
-            self.assertEqual(result.returncode,0,result.stderr)
-            report=json.loads((dest/'conversion.json').read_text())
-            self.assertEqual((report['validation']['vertices'],report['validation']['edges']),(3,3))
-            if engine == 'falkordb':
-                self.assertEqual(report['labels']['1']['type'], 'friend')
-                self.assertIn('--index Vertex:id', (dest/'IMPORT.txt').read_text())
-                self.assertEqual((dest/'Vertex.csv').read_text().splitlines(),
-                                 ['id:ID,iri:STRING', '1,1', '2,2', '3,10'])
+    def prepare_yago_graph(self):
+        args=self.args('yago')
+        args.source.write_text(self.yago_fixture())
+        with contextlib.redirect_stderr(io.StringIO()):
+            yago.convert(args)
+        return args.output
 
-        matrix=self.root/'pokec/graph/1.mtx'
-        matrix.write_text(matrix.read_text().replace('3 3 3\n','3 3 99\n'))
-        dest=self.root/'bad-export'
-        result=subprocess.run([sys.executable,str(scripts/'lagraph_to_millenniumdb.py'),
-            str(self.root/'pokec'),str(dest),'--validate'],capture_output=True,text=True)
+    def export(self, source, destination):
+        script=DATA.parent/'competitors/lagraph_to_millenniumdb.py'
+        return subprocess.run([sys.executable,str(script),str(source),str(destination),'--validate'],
+                              capture_output=True,text=True)
+
+    def test_quad_export_validates_topology_and_rejects_bad_count(self):
+        source=self.prepare_yago_graph()
+        vertices,labels,triples=graph(source)
+        dest=self.root/'quad'
+        result=self.export(source,dest)
+        self.assertEqual(result.returncode,0,result.stderr)
+        report=json.loads((dest/'conversion.json').read_text())
+        self.assertEqual((report['validation']['vertices'],report['validation']['edges']),
+                         (len(vertices),len(triples)))
+        matrix=source/'graph'/f'{labels["knows"]}.mtx'
+        rows=matrix.read_text().splitlines()
+        for i,row in enumerate(rows):
+            if row and not row.startswith('%'):
+                n,m,count=map(int,row.split())
+                rows[i]=f'{n} {m} {count+1}'
+                break
+        matrix.write_text('\n'.join(rows)+'\n')
+        invalid=self.root/'bad-export'
+        result=self.export(source,invalid)
         self.assertNotEqual(result.returncode,0)
-        self.assertFalse(dest.exists())
+        self.assertFalse(invalid.exists())
 
-    def test_competitor_exporters_resolve_maps_in_graph_from_metadata(self):
-        self.run_pokec()
-        colocate_maps(self.root/'pokec')
-        # The full alphabet map may retain a zero relation whose matrix is
-        # explicitly omitted. It must not turn an accidental missing file into
-        # a silently empty nonzero relation.
-        edges=self.root/'pokec/graph/edges.txt'
-        edges.write_text(edges.read_text()+'<empty> 2\n')
-        metadata=self.root/'pokec/format.json'
+    def test_quad_export_resolves_colocated_maps_and_omitted_empty_matrix(self):
+        source=self.prepare_yago_graph()
+        vertices,labels,triples=graph(source)
+        colocate_maps(source)
+        empty=labels['emptyLabel']
+        (source/'graph'/f'{empty}.mtx').unlink()
+        metadata=source/'format.json'
         info=json.loads(metadata.read_text())
-        info['omitted_empty_label_ids']=[2]
+        info['omitted_empty_label_ids']=[empty]
         metadata.write_text(json.dumps(info))
-        scripts=DATA.parent/'competitors'
-        for engine in ('millenniumdb','pathfinder','falkordb'):
-            dest=self.root/engine
-            result=subprocess.run([sys.executable,str(scripts/f'lagraph_to_{engine}.py'),
-                str(self.root/'pokec'),str(dest),'--validate'],capture_output=True,text=True)
-            self.assertEqual(result.returncode,0,result.stderr)
-            report=json.loads((dest/'conversion.json').read_text())
-            self.assertEqual((report['validation']['vertices'],report['validation']['edges']),(3,3))
+        dest=self.root/'quad'
+        result=self.export(source,dest)
+        self.assertEqual(result.returncode,0,result.stderr)
+        report=json.loads((dest/'conversion.json').read_text())
+        self.assertEqual((report['validation']['vertices'],report['validation']['edges']),
+                         (len(vertices),len(triples)))
 
 
 if __name__ == '__main__':

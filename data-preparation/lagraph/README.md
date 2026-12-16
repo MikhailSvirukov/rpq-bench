@@ -4,7 +4,7 @@ These scripts prepare input for `rpq_paths_bench.py`. Run them from the
 `rpq-benchmark` root with Python 3.10+ and SQLite 3.25+. They use the Python
 standard library and do not execute the path algorithm.
 
-## Output shared by all three graph converters
+## Output shared by both graph converters
 
 ```text
 OUTPUT/
@@ -182,35 +182,10 @@ Dense vertex/label IDs follow binary lexicographic order of these names.
 This entity-only graph intentionally differs from older conversions that
 treated literal values as graph vertices; regenerate queries from its maps.
 
-## Pokec
-
-```bash
-python3 data-preparation/lagraph/convert_pokec.py /data/soc-pokec-relationships.txt.gz \
-  --nodes /data/soc-pokec-profiles.txt.gz \
-  --output /data/pokec-lagraph --work-dir /scratch/pokec-work
-```
-
-The relationship file contains exactly two nonnegative integer IDs per line.
-Blank lines and lines beginning with `#` are ignored. The node catalogue is
-the profile file (first whitespace-separated field is the ID) or a one-ID-per-line
-list. It preserves users with no retained relationships. If the complete original
-ID domain is known instead, use `--num-vertices N --id-base 1` (or `0`). One of
-these two catalogue options is required: an edge list alone cannot identify
-missing isolated users. Relationship endpoints absent from the catalogue are
-an error, so accidentally mixing dumps does not silently change the vertex set.
-
-The single label is `friend` (`--label` overrides it). There are no RDF predicate
-names or explicit inverse-label records in this source format, so their filters
-do not apply. Directed reciprocal friendships and loops are kept; only exact
-duplicate directed pairs are removed. Vertex IDs follow numeric original-ID
-order, including noncontiguous IDs; the map stores the original numbers.
-
-YAGO and Pokec use bounded batches and an exact SQLite store. Working directories
-default to `<output>.work`, next to the output. RAM is bounded by batch contents
-and the configured cache, while temporary SQL storage and final files consume
-disk space. Failed working databases remain available for inspection, but these
-two converters currently have no `--resume` mode; a new attempt needs a new or
-explicitly cleared work directory. Source files remain unchanged.
+YAGO uses bounded batches and an exact SQLite store. Its working directory
+usually lives beside the output. RAM is bounded by the batch and configured
+cache; temporary SQL storage and final files consume disk space. Unlike Wikidata,
+YAGO currently has no checkpoint-resume mode. Source files remain unchanged.
 
 ## Preparing query automata
 
@@ -242,40 +217,20 @@ continues with the remaining queries and records every omitted ID/reason in
 
 ## Other engines and checks
 
-### Pokec query workload
-
-`prepare_pokec_queries.py` compiles all 330 queries from the bundled original
-PathFinder workload: 11 fixed source vertices x 30 inclusive length bounds
-`1..n`. It preserves the original IDs and looks up the dense source IDs in
-`vertices.txt`. Its input and supporting metadata live under
-`../competitors/sources/`; no external checkout is required.
-
-```bash
-python3 data-preparation/lagraph/prepare_pokec_queries.py \
-  --vertices /data/pokec-lagraph/vertices.txt \
-  --edges /data/pokec-lagraph/edges.txt \
-  --output /data/pokec-queries
-```
-
-The default graph label is `friend`, corresponding to the original `Knows`.
-Pass `--label` if the graph was prepared with another relation name. The
-adapter expands each bounded repetition into mandatory and optional steps;
-the deterministic automaton accepts exactly the original length interval.
-Missing mappings stop preparation unless `--skip-missing` is explicitly supplied.
-
-[../competitors/README.md](../competitors/README.md) documents three exporters
-from this LAGraph layout to MillenniumDB 1.0.0, PathFinder and FalkorDB, including
-`--validate`, import instructions and the Wiki/YAGO/Pokec native query files.
+[../competitors/README.md](../competitors/README.md) documents one exporter
+from this LAGraph layout to a `graph.qm` accepted by MillenniumDB and PathFinder.
+It also describes common MQL files and separate PathFinder launcher triples for
+Wikidata and YAGO. Both formats use the same short named vertices and edge types;
+no URI properties are required.
 
 ```bash
 python3 -m unittest discover -s data-preparation/lagraph/tests -v
 ```
 
-Checks use tiny synthetic graphs, including isolates, loops, reciprocal edges,
-duplicate batches, namespace filters, malformed input, mapping/query identity,
-compressed input, checkpoint restart and all three external export formats.
-They do not load large datasets or start database servers.
-
+Checks use small synthetic graphs and cover namespace filtering, isolated
+vertices, self-loops, reciprocal edges, duplicates, malformed input, map/query
+identity, compressed input, checkpoint restart and Quad Model export. They do
+not process complete datasets or start database servers.
 
 The completed Wikidata LAGraph package omits its 7,211 zero-entry graph matrix
 files, while keeping the full `edges.txt` alphabet and stable IDs. Its

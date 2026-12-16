@@ -1,4 +1,4 @@
-"""Exact, disk-backed graph assembly for the YAGO and Pokec converters."""
+"""Exact, disk-backed graph assembly for the YAGO converter."""
 from collections import Counter
 import argparse
 import bz2
