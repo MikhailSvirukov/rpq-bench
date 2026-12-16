@@ -102,9 +102,7 @@ After interruption, repeat the same command with `--resume`. Source/output/work
 paths and filtering settings must match; worker/batch/cache settings can change.
 Compressed input may need to decompress the committed prefix again. Once EOF
 has been committed, exporting no longer needs to reopen the original source.
-`--keep-work` retains the database after success. The split converter uses a
-new checkpoint contract; old combined FLPQ/LAGraph checkpoints are rejected.
-Already prepared combined datasets remain readable and need no reconversion.
+`--keep-work` retains the database after success. Already prepared combined datasets remain readable and need no reconversion.
 
 Disk space includes the compressed source, SQLite database/journals, numbering
 table, one vertex map and **one** set of matrix bodies. The decompressed source
@@ -128,18 +126,6 @@ The archive also contains `statistics.txt`; extract the TTL file explicitly:
 ```bash
 7z e /data/yago-2.5.3-turtle.7z yago-2.5.3-turtle.ttl -o/data/yago-full
 ```
-
-Adjust the source path in the conversion command to the extracted file.
-Simple Turtle excludes metafacts and has no `hasSuccessor`/`hasPredecessor`
-edges required by queries 5 and 6. Changing numeric label maps cannot restore
-facts absent from that input. The official archive is 2,477,116,146 bytes; its
-TTL member is 18,514,057,564 bytes, before any converter work/output files.
-
-Input is a YAGO2s Full/Simple Turtle export with one complete triple per line;
-`@base`/`BASE` and `@prefix`/`PREFIX` declarations are expanded. The default base
-is `http://yago-knowledge.org/resource/`. Full-IRI N-Triples is accepted too.
-Plain/gzip/bzip2/xz input is supported; extract `.7z` archives first. Multiline
-Turtle and `;`/`,` abbreviations are rejected instead of being silently lost.
 
 The Wikidata selection rules are applied to the YAGO namespace:
 
@@ -214,27 +200,3 @@ maps without namespace metadata; use it only with consistently shortened inputs.
 Missing mappings are errors unless `--skip-missing` is supplied; then conversion
 continues with the remaining queries and records every omitted ID/reason in
 `manifest.tsv`. Empty stored label matrices are valid and do not cause a skip.
-
-## Other engines and checks
-
-[../competitors/README.md](../competitors/README.md) documents one exporter
-from this LAGraph layout to a `graph.qm` accepted by MillenniumDB and PathFinder.
-It also describes common MQL files and separate PathFinder launcher triples for
-Wikidata and YAGO. Both formats use the same short named vertices and edge types;
-no URI properties are required.
-
-```bash
-python3 -m unittest discover -s data-preparation/lagraph/tests -v
-```
-
-Checks use small synthetic graphs and cover namespace filtering, isolated
-vertices, self-loops, reciprocal edges, duplicates, malformed input, map/query
-identity, compressed input, checkpoint restart and Quad Model export. They do
-not process complete datasets or start database servers.
-
-The completed Wikidata LAGraph package omits its 7,211 zero-entry graph matrix
-files, while keeping the full `edges.txt` alphabet and stable IDs. Its
-`format.json` lists `omitted_empty_label_ids`. The updated benchmark supports
-these implicit empty relations, including nullable queries; `--verify` rejects
-undeclared missing matrices. Fresh raw converters still retain empty files by
-default. This package cleanup does not change the FLPQ dataset.

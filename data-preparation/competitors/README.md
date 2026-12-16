@@ -1,10 +1,4 @@
-# Quad Model graph and shared path queries
-
-One exporter prepares a text `graph.qm` for MillenniumDB and PathFinder. One
-query generator prepares MQL accepted by both engines, plus plain path triples
-for PathFinder batch launchers. 
-
-## Exporting the graph
+## Exporting the graph from LAGraph to MBD/Pathfinder format 
 
 Run from the `rpq-benchmark` root:
 
@@ -59,5 +53,3 @@ The other ten of the 586 category-II queries had missing mappings in the prepare
 graph and are outside this bundled workload. Query IDs are not renumbered.
 `sources/yago.tsv` contains all seven queries from
 [la-rpq's YAGO2s workload](https://github.com/SparseLinearAlgebra/la-rpq/blob/main/Datasets/Yago-2S/sparql-queries.txt).
-Source namespace strings document original RDF identities; generated identifiers
-are shortened by the rules above.

@@ -41,20 +41,19 @@ Prepared graph counts / checksums:    [TODO]
 - **Eager accumulation:** each traversal iteration merges its predecessor records
   into a persistent matrix P. Reconstruction reads this accumulated matrix.
   [Algorithm and pseudocode: PR #2](https://github.com/MikhailSvirukov/LAGraph/pull/2#pseudocode).
-  Measured LAGraph commit: [8cc23958](https://github.com/MikhailSvirukov/LAGraph/commit/8cc239584d6cc52d55bcfce8d2bdac9f964cb1b2).
 - **Lazy matrix addition:** traversal retains the candidate matrices C_i separately,
   while Boolean Seen controls frontier expansion. Reconstruction reads their
   predecessor records and removes duplicate dependencies when loading a cell.
-  [Algorithm and pseudocode: PR #3](https://github.com/MikhailSvirukov/LAGraph/pull/3#pseudocode).
-  Measured LAGraph commit: [89f98adf](https://github.com/MikhailSvirukov/LAGraph/commit/89f98adf827a7778e8be9cab671f270f729c65e6).
-  Maintained branches: [main](https://github.com/MikhailSvirukov/LAGraph/tree/main)
+  [Algorithm and pseudocode: PR #3](https://github.com/MikhailSvirukov/LAGraph/pull/3#pseudocode).   
+
+  
+Maintained branches: [main](https://github.com/MikhailSvirukov/LAGraph/tree/main)
   and [profile](https://github.com/MikhailSvirukov/LAGraph/tree/profile).
 
 Both current benchmark branches pin upstream GraphBLAS
 [be04a0e4](https://github.com/DrTimothyAldenDavis/GraphBLAS/commit/be04a0e42b4f074fac159ead9d5840880b2704cd),
 including fixes [#479](https://github.com/DrTimothyAldenDavis/GraphBLAS/issues/479)
 and [#480](https://github.com/DrTimothyAldenDavis/GraphBLAS/issues/480).
-The historical eager measurements used `17990085`; their recorded timings remain unchanged.
 
 ## Results
 
