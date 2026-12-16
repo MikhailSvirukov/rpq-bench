@@ -11,11 +11,11 @@ Each branch pins its matching LAGraph commit and the same upstream GraphBLAS
 commit, `be04a0e42b4f074fac159ead9d5840880b2704cd`. Use the committed submodule
 versions for reproducible runs; `.gitmodules` branch names are tracking hints.
 
-## Experiment results
+## Experiments
 
-[EXPERIMENTS.md](EXPERIMENTS.md) records dataset/workload sources, machine
-specification placeholders, exact implementation versions, aggregation rules,
-and the comparisons without and with lazy matrix addition.
+[Setup and results](EXPERIMENTS.md).
+Pseudocode: [eager accumulation](https://github.com/MikhailSvirukov/LAGraph/pull/2#pseudocode)
+and [lazy matrix addition](https://github.com/MikhailSvirukov/LAGraph/pull/3#pseudocode).
 
 ## Build
 
@@ -134,7 +134,7 @@ YAGO preparation. Raw converters preserve isolates, loops and reciprocal edges,
 apply namespace/forward-label filters and remove exact duplicates.
 Prepared LAGraph matrices/maps can be exported to one named-node `graph.qm`
 accepted by both MillenniumDB and PathFinder. The common MQL files cover
-acyclic, trails and shortest semantics at limits 100,000 and 1,000,000.
+acyclic, trails and shortest semantics.
 PathFinder launcher triples are supplied separately without a semantic or limit.
 
 See [the exporter and query guide](data-preparation/competitors/README.md).
