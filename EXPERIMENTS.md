@@ -20,20 +20,9 @@ The comparison uses 574 Wikidata queries and seven YAGO2s queries. Wikidata IDs
 ## Machine
 
 ```text
-Machine / host:                       [TODO]
-CPU model and socket count:           [TODO]
-Physical cores / logical threads:     [TODO]
-RAM capacity:                        [TODO]
-Storage model and filesystem:         [TODO]
-Operating system / kernel:            [TODO]
-Compiler / CMake versions:            [TODO]
-GraphBLAS / OpenMP thread settings:   [TODO]
-CPU affinity / NUMA configuration:    [TODO]
-MDB version / commit and cache size:  [TODO]
-PathFinder commit and cache size:     [TODO]
-JIT cache location / initial state:   [TODO]
-Dataset archive names / checksums:    [TODO]
-Prepared graph counts / checksums:    [TODO]
+CPU model: AMD Ryzen 9 7900X (4.7 Ghz, 12 cores)
+RAM capacity: 128 GB
+Operating system: Ubuntu 22.04
 ```
 
 ## Variants
